@@ -1,0 +1,52 @@
+# guitar-practice
+
+A practice page for learning guitar, made to be read from the couch on a TV and driven by a keyboard or a page-turner pedal.
+
+- **Chords:** paste a link from Ultimate Guitar or chordsworld, or paste the sheet itself. Shows finger diagrams for every chord, changes key, scales the text. ASCII tab in a sheet stays lined up.
+- **Tabs:** Guitar Pro (gp3 to gp7, gpx) and MusicXML files as notation, with synth playback, speed and bar loops ([alphaTab](https://alphatab.net)).
+- **Backing tracks:** upload any song file, or pick one from your music library, and [Demucs](https://github.com/facebookresearch/demucs) splits it into "band without guitar" and "guitar only". Slow down without changing pitch, loop a section, drop bookmarks (jump with 1-9, loop from one to the next). Switching between the tracks keeps your place, loop and speed.
+- **Chord detection:** [Chordino](https://www.isophonics.net/nnls-chroma) (through [chord-extractor](https://github.com/ohollo/chord-extractor)) listens to the recording; while it plays, the page shows the current chord big, the next one, and their shapes, as plain major/minor chords (Cmaj7 shows as C: on one song that took agreement with the Ultimate Guitar sheet from 37% to 83%). Works at any playback speed.
+- **The sheet follows the track:** the line being played is highlighted and scrolled to. Sung lines are timed from [LRCLIB](https://lrclib.net) synced lyrics (looked up once by song title and length, saved as `lyrics.lrc`; only the title leaves the machine); the lines between, and songs without synced lyrics, are timed by aligning the sheet's chords to the detected ones (any capo). A line off? Press `S` as the next line starts, or click a line, to pin it; Clear taps undoes them. Measured on five songs: chords alone put 51% of lines within 5 s of when they're sung; with lyrics, 94% even with half the lyric lines held back.
+- **Practice tools:** speed trainer (each pass of a loop 5% faster up to full speed, U), count-in (four clicks before playing and before each loop restart, I), one-minute chord changes (pick two chords, count changes with Space or a pedal, best score kept per pair, D on the home screen).
+- **Metronome and practice log:** minutes per day against a 15-minute goal, a streak, the last 14 days, and minutes per song.
+
+## Use it from a NixOS flake
+
+```nix
+inputs.guitar-practice.url = "github:anup98/guitar-practice";
+
+# in the system's modules:
+guitar-practice.nixosModules.default
+{
+  services.guitar-practice = {
+    enable = true;
+    dataDir = "/srv/guitar";
+    user = "guitar";             # owns the song files; the splitter runs as this user
+    group = "guitar";
+    openFirewallOn = [ "eth0" ];   # optional: reach it from other devices on the LAN
+    musicDir = "/srv/music";     # optional: offer songs from this music library as backing tracks
+  };
+}
+```
+
+Then open `http://localhost:8070`. Docker must be enabled (`virtualisation.docker.enable`) for the splitter.
+
+## How it fits together
+
+| Part | What it does |
+|---|---|
+| nginx (`:8070`) | serves `web/index.html` and pinned npm libraries (alphaTab, ChordSheetJS, chords-db, Atkinson Hyperlegible), and `dataDir` as `/library/`. The page lists songs from nginx's JSON directory listings and saves with WebDAV PUT, allowed only into `songs/`, `inbox/` and on `practice.json`. Nothing can be deleted through the page. With `musicDir` set, it is served read-only at `/music/`. |
+| `guitar-import` (`127.0.0.1:8071`, behind `/import` and `/music-search`) | `import_server.py`: fetches a chords page from a fixed list of sites and returns the sheet (the page converts chords over words to ChordPro, `toChordPro` in `web/index.html`); searches `musicDir` for audio files by name. |
+| `guitar-stems.path` + `guitar-stems.service` | `stems.sh`: audio landing in `inbox/` is decoded with ffmpeg, split by Demucs (`htdemucs_6s`, CPU; when its guitar part is more than 24 dB under the song, as with Riptide's ukulele, the "other" part is used as the guitar part and `split.json` says so) and its chords detected by `chords.py`, both in `python:3.11` (half the cores) from venvs pinned by `demucs-requirements.txt` and `chords-requirements.txt` (neither tool is in nixpkgs). Success: `songs/<name>/original.<ext>`, `no_guitar.mp3`, `guitar.mp3`, `split.json`, `chords.json`. Failure: the file moves to `failed/` with a `.log`. |
+
+A song is a folder in `songs/`: `sheet.cho` (ChordPro), `tab.<ext>`, the audio files, `bookmarks.json` (`[{"t", "name"}]`) and `chords.json` (`[{"t": seconds, "chord": "Am"}]`, `"N"` = no chord), `split.json` (`{"guitarPart": "guitar" | "other"}`), `lyrics.lrc` (synced lyrics; empty when none matched) and `sync.json` (`{"count": chords on the sheet, "taps": {chord index: seconds}}`). `practice.json` holds seconds practiced per day and per song, and chord-change scores per chord pair. There is no login: anyone who can reach the port can add songs.
+
+## Develop
+
+```
+nix flake check
+```
+
+runs the import server tests (chord sites and music search), the chord-sheet normalizer tests against the real ChordSheetJS bundle, and shellcheck on `stems.sh`. The tests use made-up lyrics shaped like the real sites' pages.
+
+Adding a site to the importer: a parser function in `import_server.py`, an entry in `SITES`, and a test page in `tests/test_import_server.py`.
