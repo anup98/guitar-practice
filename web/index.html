@@ -76,9 +76,11 @@ h2 { font-size: 1.25em; }
   border-width: 0 0 2px 0; border-radius: 0; background: none; padding: 0.55em 0.2em; font-size: 1.15em;
 }
 .songs button:focus-visible { outline-offset: 0; }
+.songs li { display: flex; }
+.songs .star { width: auto; flex: none; padding: 0.55em 0.6em; color: var(--bone-dim); }
+.songs .star[aria-pressed="true"] { background: none; color: var(--brass); }
 .tag { font-size: 0.66em; color: var(--pearl); border: 1px solid currentColor; border-radius: 1em; padding: 0 0.6em; }
 .tag.busy { color: var(--brass); }
-.fav { color: var(--brass); }
 .tag.bad { color: var(--alert); }
 .empty { max-width: 36em; }
 
@@ -1000,27 +1002,36 @@ async function showHome() {
   for (const n of state.busy) names.add(n);
   for (const n of state.bad.keys()) names.add(n);
   const isFav = (n) => practice.favorites.includes(n);
-  const sorted = [...names].sort((a, b) => isFav(b) - isFav(a) || a.localeCompare(b));
 
   const summary = el("div", { class: "practice" });
   renderPracticeSummary(summary);
-  const list = el("ul", { class: "songs" }, sorted.map((n) =>
-    el("li", {}, el("button", { onclick: () => (location.hash = `#/song/${enc(n)}`) },
-      el("span", {}, n),
-      isFav(n) && el("span", { class: "fav", title: "Favorite" }, "★"),
-      practice.songs[n] >= 60 && el("span", { class: "muted" }, minutes(practice.songs[n])),
-      state.busy.has(n) && el("span", { class: "tag busy" }, "splitting guitar out"),
-      state.bad.has(n) && el("span", { class: "tag bad" }, "split failed"),
-    ))));
+  const list = el("ul", { class: "songs" });
+  // Redrawn in place when a star is toggled, so the list re-sorts without reloading; focus stays on that song.
+  const drawList = (focusName, focusStar) => {
+    const sorted = [...names].sort((a, b) => isFav(b) - isFav(a) || a.localeCompare(b));
+    list.replaceChildren(...sorted.map((n) => el("li", {},
+      el("button", { class: "song", "data-name": n, onclick: () => (location.hash = `#/song/${enc(n)}`) },
+        el("span", {}, n),
+        practice.songs[n] >= 60 && el("span", { class: "muted" }, minutes(practice.songs[n])),
+        state.busy.has(n) && el("span", { class: "tag busy" }, "splitting guitar out"),
+        state.bad.has(n) && el("span", { class: "tag bad" }, "split failed"),
+      ),
+      el("button", { class: "star", "aria-pressed": String(isFav(n)), "aria-label": `Favorite ${n}`, title: "Favorite (V): listed first",
+        onclick: (e) => { toggleFavorite(n); drawList(n, e.currentTarget === document.activeElement); } }, isFav(n) ? "★" : "☆"),
+    )));
+    const row = [...list.children].find((li) => li.firstChild.dataset.name === focusName) || list.firstChild;
+    if (row) (focusStar ? row.lastChild : row.firstChild).focus();
+  };
+  drawList(null, false);
   main.replaceChildren(el("div", { class: "wrap" },
     el("div", { class: "home-head" }, el("h1", {}, "Guitar practice"), el("span", { class: "spacer" }),
       el("button", { onclick: () => (location.hash = "#/drill") }, "Chord changes", el("kbd", {}, "D")),
       el("button", { class: "primary", onclick: () => (location.hash = "#/add") }, "Add a song", el("kbd", {}, "A"))),
     summary,
     el("h2", {}, "Songs"),
-    sorted.length ? list : el("p", { class: "empty muted" }, "No songs yet. Add one: paste its chords, add a backing track, a Guitar Pro tab, or all three."),
+    names.size ? list : el("p", { class: "empty muted" }, "No songs yet. Add one: paste its chords, add a backing track, a Guitar Pro tab, or all three."),
   ));
-  const first = list.querySelector("button");
+  const first = list.querySelector(".song");
   if (first) first.focus();
 }
 
@@ -1177,7 +1188,7 @@ function renderSong() {
   const head = el("div", { class: "song-head" },
     el("button", { onclick: () => (location.hash = ""), "aria-label": "Back to songs" }, "Songs", el("kbd", {}, "Esc")),
     el("h1", {}, c.name),
-    el("button", { "aria-pressed": String(practice.favorites.includes(c.name)), onclick: toggleFavorite, title: "Favorites are listed first on the home screen" }, "★ Favorite", el("kbd", {}, "V")),
+    el("button", { "aria-pressed": String(practice.favorites.includes(c.name)), onclick: () => { toggleFavorite(c.name); renderSong(); }, title: "Favorites are listed first on the home screen" }, "★ Favorite", el("kbd", {}, "V")),
     practice.songs[c.name] >= 60 && el("span", { class: "muted", title: "Time practiced on this song" }, minutes(practice.songs[c.name])),
     viewBtn("chords", "Chords", "C"),
     c.tabFile && viewBtn("tab", "Tab", "T"),
@@ -1239,12 +1250,10 @@ function renderSong() {
   else if (player.tabApi) { player.tabApi.destroy(); player.tabApi = null; if (player.kind === "tab") selectSource(""); }
 }
 
-function toggleFavorite() {
-  const n = current.name;
+function toggleFavorite(n) {
   practice.favorites = practice.favorites.includes(n) ? practice.favorites.filter((f) => f !== n) : [...practice.favorites, n];
   practice.dirty = true;
   savePractice();
-  renderSong();
 }
 
 function toggleShapes() { inlineShapes = !inlineShapes; localStorage.setItem("inlineShapes", inlineShapes ? "1" : "0"); renderSong(); }
@@ -1415,11 +1424,13 @@ document.addEventListener("keydown", (e) => {
   if (k === "p") { practice.timerOn = !practice.timerOn; $("timer").setAttribute("aria-pressed", String(practice.timerOn)); return; }
   if (!inSong) {
     if (k === "ArrowDown" || k === "ArrowUp") {
-      const items = [...main.querySelectorAll(".songs button")];
-      const i = items.indexOf(document.activeElement);
+      const items = [...main.querySelectorAll(".songs .song")];
+      const i = items.indexOf(document.activeElement.closest("li")?.firstChild);
       const n = items[Math.max(0, Math.min(items.length - 1, i + (k === "ArrowDown" ? 1 : -1)))];
       if (n) { n.focus(); e.preventDefault(); }
     }
+    // V favorites the highlighted song, as on its own page.
+    if (k === "v") { document.activeElement.closest(".songs li")?.querySelector(".star").click(); e.preventDefault(); }
     return;
   }
   const act = {
@@ -1445,7 +1456,7 @@ document.addEventListener("keydown", (e) => {
     t: () => { if (current.tabFile) { current.view = "tab"; renderSong(); } },
     e: () => { if (current.view === "chords") editSheet(); },
     h: () => { if (current.view === "chords" && current.sheetText) toggleShapes(); },
-    v: () => toggleFavorite(),
+    v: () => { toggleFavorite(current.name); renderSong(); },
     PageDown: () => { holdFollow(); main.scrollBy({ top: main.clientHeight * 0.8, behavior: "smooth" }); },
     PageUp: () => { holdFollow(); main.scrollBy({ top: -main.clientHeight * 0.8, behavior: "smooth" }); },
     // The browser only arrow-scrolls main after a click inside it, so these scroll it themselves.
