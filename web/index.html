@@ -1408,8 +1408,6 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  // The browser scrolls the page for these itself; they only need to park the sheet.
-  if (["ArrowUp", "ArrowDown", "Home", "End"].includes(k)) { holdFollow(); return; }
   const act = {
     " ": () => player.toggle(),
     k: () => player.toggle(),
@@ -1435,6 +1433,11 @@ document.addEventListener("keydown", (e) => {
     h: () => { if (current.view === "chords" && current.sheetText) toggleShapes(); },
     PageDown: () => { holdFollow(); main.scrollBy({ top: main.clientHeight * 0.8, behavior: "smooth" }); },
     PageUp: () => { holdFollow(); main.scrollBy({ top: -main.clientHeight * 0.8, behavior: "smooth" }); },
+    // The browser only arrow-scrolls main after a click inside it, so these scroll it themselves.
+    ArrowDown: () => { holdFollow(); main.scrollBy({ top: main.clientHeight * 0.15, behavior: "smooth" }); },
+    ArrowUp: () => { holdFollow(); main.scrollBy({ top: -main.clientHeight * 0.15, behavior: "smooth" }); },
+    Home: () => { holdFollow(); main.scrollTo({ top: 0, behavior: "smooth" }); },
+    End: () => { holdFollow(); main.scrollTo({ top: main.scrollHeight, behavior: "smooth" }); },
   }[k];
   if (act) { act(); e.preventDefault(); }
 });
