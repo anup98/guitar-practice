@@ -117,6 +117,7 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 .chord-sheet .column { display: inline-flex; flex-direction: column; }
 .chord-sheet .chord { color: var(--pearl); font-weight: 700; min-height: 1.4em; padding-right: 0.35em; }
 .chord-sheet .lyrics { white-space: pre; min-height: 1.3em; }
+.chord-sheet .shape { width: 3.6em; height: auto; display: block; margin-right: 0.5em; }
 .chord-sheet .comment { color: var(--brass); font-weight: 700; margin: 0.5em 0 0.2em; }
 .chord-sheet h2 { font-size: 1em; color: var(--bone-dim); font-weight: 400; margin-bottom: 1em; }
 .chord-sheet .paragraph.chorus { border-left: 4px solid var(--brass); padding-left: 0.9em; }
@@ -968,6 +969,8 @@ const metro = {
 /* ---------- Screens ---------- */
 
 let current = null; // { name, files, sheetText, transpose, scale, view }
+// Beginner view: every chord on the sheet shows its finger shape. Kept per browser, like a display setting.
+let inlineShapes = localStorage.getItem("inlineShapes") === "1";
 
 async function showHome() {
   current = null;
@@ -1164,6 +1167,7 @@ function renderSong() {
       el("div", { class: "group" }, el("button", { onclick: () => transpose(-1), "aria-label": "Key down" }, "−"), el("span", { class: "val" }, c.transpose > 0 ? `+${c.transpose}` : String(c.transpose)), el("button", { onclick: () => transpose(1), "aria-label": "Key up" }, "+"), el("span", { class: "muted" }, "key")),
       el("div", { class: "group" }, el("button", { onclick: () => zoom(-0.1), "aria-label": "Smaller text" }, "A−"), el("button", { onclick: () => zoom(0.1), "aria-label": "Bigger text" }, "A+")),
     ],
+    c.view === "chords" && c.sheetText && el("button", { "aria-pressed": String(inlineShapes), onclick: toggleShapes, title: "Draw each chord's finger shape on the sheet, over its name" }, "Shapes", el("kbd", {}, "H")),
     c.view === "chords" && el("button", { onclick: editSheet }, c.sheetText ? "Edit chords" : "Add chords", el("kbd", {}, "E")),
     el("button", { onclick: () => pickAndUpload("audio") }, "Add track"),
     el("button", { onclick: () => pickAndUpload("tab") }, "Add tab"),
@@ -1193,6 +1197,11 @@ function renderSong() {
       const song = new ChordSheetJS.ChordProParser().parse(c.sheetText).transpose(c.transpose);
       const holder = el("div");
       holder.innerHTML = new ChordSheetJS.HtmlDivFormatter().format(song);
+      // Beside the name, not inside it: following the track reads the names' text.
+      if (inlineShapes) for (const name of holder.querySelectorAll(".row .chord")) {
+        const svg = name.textContent.trim() && diagram(name.textContent.trim()).querySelector("svg");
+        if (svg) { svg.classList.add("shape"); name.before(svg); }
+      }
       sheet.append(holder);
       setupFollow(holder);
       for (const line of song.lines) for (const item of line.items) if (item.chords) chords.add(item.chords);
@@ -1209,6 +1218,8 @@ function renderSong() {
   if (c.view === "tab" && c.tabFile) mountTab();
   else if (player.tabApi) { player.tabApi.destroy(); player.tabApi = null; if (player.kind === "tab") selectSource(""); }
 }
+
+function toggleShapes() { inlineShapes = !inlineShapes; localStorage.setItem("inlineShapes", inlineShapes ? "1" : "0"); renderSong(); }
 
 function transpose(d) { current.transpose = Math.max(-11, Math.min(11, current.transpose + d)); renderSong(); }
 function zoom(d) { current.scale = Math.max(0.6, Math.min(2.4, Math.round((current.scale + d) * 10) / 10)); renderSong(); }
@@ -1404,6 +1415,7 @@ document.addEventListener("keydown", (e) => {
     c: () => { current.view = "chords"; renderSong(); },
     t: () => { if (current.tabFile) { current.view = "tab"; renderSong(); } },
     e: () => { if (current.view === "chords") editSheet(); },
+    h: () => { if (current.view === "chords" && current.sheetText) toggleShapes(); },
     PageDown: () => { holdFollow(); main.scrollBy({ top: main.clientHeight * 0.8, behavior: "smooth" }); },
     PageUp: () => { holdFollow(); main.scrollBy({ top: -main.clientHeight * 0.8, behavior: "smooth" }); },
   }[k];

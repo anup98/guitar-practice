@@ -2,7 +2,7 @@
 
 A practice page for learning guitar, made to be read from the couch on a TV and driven by a keyboard or a page-turner pedal.
 
-- **Chords:** paste a link from Ultimate Guitar or chordsworld, or paste the sheet itself. Shows finger diagrams for every chord, changes key, scales the text. ASCII tab in a sheet stays lined up.
+- **Chords:** paste a link from Ultimate Guitar or chordsworld, or paste the sheet itself. Shows finger diagrams for every chord (Shapes, H, also draws each one on the sheet over its name, for beginners), changes key, scales the text. ASCII tab in a sheet stays lined up.
 - **Tabs:** Guitar Pro (gp3 to gp7, gpx) and MusicXML files as notation, with synth playback, speed and bar loops ([alphaTab](https://alphatab.net)).
 - **Backing tracks:** upload any song file, or pick one from your music library, and [Demucs](https://github.com/facebookresearch/demucs) splits it into "band without guitar" and "guitar only". Slow down without changing pitch, loop a section, drop bookmarks (jump with 1-9, loop from one to the next). Switching between the tracks keeps your place, loop and speed.
 - **Chord detection:** [Chordino](https://www.isophonics.net/nnls-chroma) (through [chord-extractor](https://github.com/ohollo/chord-extractor)) listens to the recording; while it plays, the page shows the current chord big, the next one, and their shapes, as plain major/minor chords (Cmaj7 shows as C: on one song that took agreement with the Ultimate Guitar sheet from 37% to 83%). Works at any playback speed.
