@@ -391,8 +391,7 @@ const player = {
     if (this.kind === "audio") {
       if (this.counting) { clearTimeout(this.counting); this.counting = null; return; }
       if (audio.paused) {
-        // Un-park a hand-scrolled sheet; shown = -2 makes the next tick re-center on the playing line.
-        if (current && current.follow) Object.assign(current.follow, { held: false, shown: -2 });
+        resumeFollow();
         this.countIn ? countIn(playAudio) : playAudio();
       } else audio.pause();
     } else if (this.kind === "tab" && this.tabApi) this.tabApi.playPause();
@@ -768,10 +767,24 @@ function followSheet(t) {
   if (row !== oldRow && !f.held) row.scrollIntoView({ block: "center", behavior: "smooth" });
 }
 
-// Scrolling the sheet by hand parks it there; pressing play again brings following back.
-function holdFollow() { if (current && current.follow) current.follow.held = true; }
+// Scrolling the sheet by hand parks it there; Follow (F) or pressing play brings following back.
+function holdFollow() {
+  const f = current && current.follow;
+  if (!f || f.held) return;
+  f.held = true;
+  if ($("resumeFollow")) $("resumeFollow").hidden = false;
+}
+// shown = -2 makes the next tick re-center on the playing line, playing or paused.
+function resumeFollow() {
+  const f = current && current.follow;
+  if (!f) return;
+  Object.assign(f, { held: false, shown: -2 });
+  if ($("resumeFollow")) $("resumeFollow").hidden = true;
+}
 main.addEventListener("wheel", holdFollow, { passive: true });
 main.addEventListener("touchmove", holdFollow, { passive: true });
+// Dragging main's scrollbar (a press past its content width) or middle-click autoscroll; neither sends wheel events.
+main.addEventListener("pointerdown", (e) => { if (e.button === 1 || (e.target === main && e.offsetX >= main.clientWidth)) holdFollow(); });
 
 // Songs without a backing track: offer matching files from the music library. Hidden when the server has
 // no library configured (/music-search answers 404).
@@ -1189,7 +1202,8 @@ function renderSong() {
         el("span", { class: "now", id: "nowChord" }, "–"),
         el("span", { class: "next muted", id: "nextChord" }, "Play the backing track to follow the chords"),
         c.sheetText && el("span", { class: "muted" }, "Line off? Press", el("kbd", {}, "S"), "as the next line starts, or click a line."),
-        el("button", { id: "clearTaps", hidden: !Object.keys(c.sync.taps).length, onclick: clearTaps }, "Clear taps")));
+        el("button", { id: "clearTaps", hidden: !Object.keys(c.sync.taps).length, onclick: clearTaps }, "Clear taps"),
+        el("button", { id: "resumeFollow", class: "primary", hidden: true, onclick: resumeFollow, title: "You scrolled, so the sheet stopped moving. This brings it back to the line being played." }, "Follow", el("kbd", {}, "F"))));
     }
     if (!c.hasAudio && !c.busy) sheet.append(findTrackPanel(c));
     const chords = new Set();
@@ -1394,6 +1408,8 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
+  // The browser scrolls the page for these itself; they only need to park the sheet.
+  if (["ArrowUp", "ArrowDown", "Home", "End"].includes(k)) { holdFollow(); return; }
   const act = {
     " ": () => player.toggle(),
     k: () => player.toggle(),
@@ -1409,6 +1425,7 @@ document.addEventListener("keydown", (e) => {
     m: () => metro.toggle(),
     b: () => addBookmark(),
     s: () => tapNextLine(),
+    f: () => resumeFollow(),
     ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [String(n), () => jumpToBookmark(n - 1)])),
     "-": () => metro.setBpm(metro.bpm - 2),
     "=": () => metro.setBpm(metro.bpm + 2),
