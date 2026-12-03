@@ -389,7 +389,11 @@ const player = {
   toggle() {
     if (this.kind === "audio") {
       if (this.counting) { clearTimeout(this.counting); this.counting = null; return; }
-      if (audio.paused) this.countIn ? countIn(playAudio) : playAudio(); else audio.pause();
+      if (audio.paused) {
+        // Un-park a hand-scrolled sheet; shown = -2 makes the next tick re-center on the playing line.
+        if (current && current.follow) Object.assign(current.follow, { held: false, shown: -2 });
+        this.countIn ? countIn(playAudio) : playAudio();
+      } else audio.pause();
     } else if (this.kind === "tab" && this.tabApi) this.tabApi.playPause();
   },
   pause() { audio.pause(); if (this.tabApi && this.tabPlaying) this.tabApi.pause(); },
@@ -760,8 +764,13 @@ function followSheet(t) {
   const row = f.els[i].closest(".row");
   f.els[i].classList.add("playing");
   row.classList.add("playing");
-  if (row !== oldRow) row.scrollIntoView({ block: "center", behavior: "smooth" });
+  if (row !== oldRow && !f.held) row.scrollIntoView({ block: "center", behavior: "smooth" });
 }
+
+// Scrolling the sheet by hand parks it there; pressing play again brings following back.
+function holdFollow() { if (current && current.follow) current.follow.held = true; }
+main.addEventListener("wheel", holdFollow, { passive: true });
+main.addEventListener("touchmove", holdFollow, { passive: true });
 
 // Songs without a backing track: offer matching files from the music library. Hidden when the server has
 // no library configured (/music-search answers 404).
@@ -1395,8 +1404,8 @@ document.addEventListener("keydown", (e) => {
     c: () => { current.view = "chords"; renderSong(); },
     t: () => { if (current.tabFile) { current.view = "tab"; renderSong(); } },
     e: () => { if (current.view === "chords") editSheet(); },
-    PageDown: () => main.scrollBy({ top: main.clientHeight * 0.8, behavior: "smooth" }),
-    PageUp: () => main.scrollBy({ top: -main.clientHeight * 0.8, behavior: "smooth" }),
+    PageDown: () => { holdFollow(); main.scrollBy({ top: main.clientHeight * 0.8, behavior: "smooth" }); },
+    PageUp: () => { holdFollow(); main.scrollBy({ top: -main.clientHeight * 0.8, behavior: "smooth" }); },
   }[k];
   if (act) { act(); e.preventDefault(); }
 });
