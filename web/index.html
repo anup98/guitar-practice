@@ -989,6 +989,8 @@ const metro = {
 let current = null; // { name, files, sheetText, transpose, scale, view }
 // Beginner view: every chord on the sheet shows its finger shape. Kept per browser, like a display setting.
 let inlineShapes = localStorage.getItem("inlineShapes") === "1";
+// Home list shows only favorites. Per browser too.
+let favoritesOnly = localStorage.getItem("favoritesOnly") === "1";
 
 async function showHome() {
   current = null;
@@ -1006,9 +1008,17 @@ async function showHome() {
   const summary = el("div", { class: "practice" });
   renderPracticeSummary(summary);
   const list = el("ul", { class: "songs" });
-  // Redrawn in place when a star is toggled, so the list re-sorts without reloading; focus stays on that song.
+  const noFavorites = el("p", { class: "empty muted" }, "No favorites yet. Press Favorites only (F) to see every song, then V or a star to favorite one.");
+  const filterBtn = el("button", { id: "favoritesOnly", "aria-pressed": String(favoritesOnly), onclick: () => {
+    favoritesOnly = !favoritesOnly;
+    localStorage.setItem("favoritesOnly", favoritesOnly ? "1" : "0");
+    filterBtn.setAttribute("aria-pressed", String(favoritesOnly));
+    drawList(document.activeElement.closest(".songs li")?.firstChild.dataset.name, false);
+  } }, "Favorites only", el("kbd", {}, "F"));
+  // Redrawn in place when a star or the filter is toggled, so the list re-sorts without reloading; focus stays on that song.
   const drawList = (focusName, focusStar) => {
-    const sorted = [...names].sort((a, b) => isFav(b) - isFav(a) || a.localeCompare(b));
+    const sorted = [...names].filter((n) => !favoritesOnly || isFav(n)).sort((a, b) => isFav(b) - isFav(a) || a.localeCompare(b));
+    noFavorites.hidden = sorted.length > 0 || names.size === 0;
     list.replaceChildren(...sorted.map((n) => el("li", {},
       el("button", { class: "song", "data-name": n, onclick: () => (location.hash = `#/song/${enc(n)}`) },
         el("span", {}, n),
@@ -1028,8 +1038,8 @@ async function showHome() {
       el("button", { onclick: () => (location.hash = "#/drill") }, "Chord changes", el("kbd", {}, "D")),
       el("button", { class: "primary", onclick: () => (location.hash = "#/add") }, "Add a song", el("kbd", {}, "A"))),
     summary,
-    el("h2", {}, "Songs"),
-    names.size ? list : el("p", { class: "empty muted" }, "No songs yet. Add one: paste its chords, add a backing track, a Guitar Pro tab, or all three."),
+    el("div", { class: "home-head" }, el("h2", {}, "Songs"), names.size > 0 && filterBtn),
+    names.size ? [list, noFavorites] : el("p", { class: "empty muted" }, "No songs yet. Add one: paste its chords, add a backing track, a Guitar Pro tab, or all three."),
   ));
   const first = list.querySelector(".song");
   if (first) first.focus();
@@ -1429,6 +1439,7 @@ document.addEventListener("keydown", (e) => {
       const n = items[Math.max(0, Math.min(items.length - 1, i + (k === "ArrowDown" ? 1 : -1)))];
       if (n) { n.focus(); e.preventDefault(); }
     }
+    if (k === "f") { $("favoritesOnly")?.click(); e.preventDefault(); }
     // V favorites the highlighted song, as on its own page.
     if (k === "v") { document.activeElement.closest(".songs li")?.querySelector(".star").click(); e.preventDefault(); }
     return;
