@@ -78,6 +78,7 @@ h2 { font-size: 1.25em; }
 .songs button:focus-visible { outline-offset: 0; }
 .tag { font-size: 0.66em; color: var(--pearl); border: 1px solid currentColor; border-radius: 1em; padding: 0 0.6em; }
 .tag.busy { color: var(--brass); }
+.fav { color: var(--brass); }
 .tag.bad { color: var(--alert); }
 .empty { max-width: 36em; }
 
@@ -253,8 +254,9 @@ async function processingState() {
 
 /* ---------- Practice log (practice.json on the server) ---------- */
 
-// days: seconds per date; songs: seconds per song; drills: one-minute chord change scores per pair ("C-G": [{date, n}]).
-const practice = { days: {}, songs: {}, drills: {}, timerOn: false, dirty: false, loaded: false };
+// days: seconds per date; songs: seconds per song; drills: one-minute chord change scores per pair ("C-G": [{date, n}]);
+// favorites: song names. Kept here, not per song, because the page can't delete a file to un-favorite.
+const practice = { days: {}, songs: {}, drills: {}, favorites: [], timerOn: false, dirty: false, loaded: false };
 const today = () => new Date().toLocaleDateString("en-CA");
 const minutes = (s) => `${Math.floor((s || 0) / 60)} min`;
 async function loadPractice() {
@@ -264,6 +266,7 @@ async function loadPractice() {
     practice.days = d.days || {};
     practice.songs = d.songs || {};
     practice.drills = d.drills || {};
+    practice.favorites = d.favorites || [];
   } else if (r.status !== 404) throw new Error(`Couldn't read the practice log: HTTP ${r.status}`);
   practice.loaded = true;
 }
@@ -271,7 +274,7 @@ async function savePractice() {
   if (!practice.dirty) return;
   practice.dirty = false;
   try {
-    await putFile("practice.json", JSON.stringify({ days: practice.days, songs: practice.songs, drills: practice.drills }));
+    await putFile("practice.json", JSON.stringify({ days: practice.days, songs: practice.songs, drills: practice.drills, favorites: practice.favorites }));
   } catch (e) {
     practice.dirty = true;
     showStatus(`${e.message}. Practice time is kept on this page and saved on the next try.`, true);
@@ -996,13 +999,15 @@ async function showHome() {
   const names = new Set(songs.filter((s) => s.type === "directory").map((s) => s.name));
   for (const n of state.busy) names.add(n);
   for (const n of state.bad.keys()) names.add(n);
-  const sorted = [...names].sort((a, b) => a.localeCompare(b));
+  const isFav = (n) => practice.favorites.includes(n);
+  const sorted = [...names].sort((a, b) => isFav(b) - isFav(a) || a.localeCompare(b));
 
   const summary = el("div", { class: "practice" });
   renderPracticeSummary(summary);
   const list = el("ul", { class: "songs" }, sorted.map((n) =>
     el("li", {}, el("button", { onclick: () => (location.hash = `#/song/${enc(n)}`) },
       el("span", {}, n),
+      isFav(n) && el("span", { class: "fav", title: "Favorite" }, "★"),
       practice.songs[n] >= 60 && el("span", { class: "muted" }, minutes(practice.songs[n])),
       state.busy.has(n) && el("span", { class: "tag busy" }, "splitting guitar out"),
       state.bad.has(n) && el("span", { class: "tag bad" }, "split failed"),
@@ -1172,6 +1177,7 @@ function renderSong() {
   const head = el("div", { class: "song-head" },
     el("button", { onclick: () => (location.hash = ""), "aria-label": "Back to songs" }, "Songs", el("kbd", {}, "Esc")),
     el("h1", {}, c.name),
+    el("button", { "aria-pressed": String(practice.favorites.includes(c.name)), onclick: toggleFavorite, title: "Favorites are listed first on the home screen" }, "★ Favorite", el("kbd", {}, "V")),
     practice.songs[c.name] >= 60 && el("span", { class: "muted", title: "Time practiced on this song" }, minutes(practice.songs[c.name])),
     viewBtn("chords", "Chords", "C"),
     c.tabFile && viewBtn("tab", "Tab", "T"),
@@ -1231,6 +1237,14 @@ function renderSong() {
   main.replaceChildren(head, body);
   if (c.view === "tab" && c.tabFile) mountTab();
   else if (player.tabApi) { player.tabApi.destroy(); player.tabApi = null; if (player.kind === "tab") selectSource(""); }
+}
+
+function toggleFavorite() {
+  const n = current.name;
+  practice.favorites = practice.favorites.includes(n) ? practice.favorites.filter((f) => f !== n) : [...practice.favorites, n];
+  practice.dirty = true;
+  savePractice();
+  renderSong();
 }
 
 function toggleShapes() { inlineShapes = !inlineShapes; localStorage.setItem("inlineShapes", inlineShapes ? "1" : "0"); renderSong(); }
@@ -1431,6 +1445,7 @@ document.addEventListener("keydown", (e) => {
     t: () => { if (current.tabFile) { current.view = "tab"; renderSong(); } },
     e: () => { if (current.view === "chords") editSheet(); },
     h: () => { if (current.view === "chords" && current.sheetText) toggleShapes(); },
+    v: () => toggleFavorite(),
     PageDown: () => { holdFollow(); main.scrollBy({ top: main.clientHeight * 0.8, behavior: "smooth" }); },
     PageUp: () => { holdFollow(); main.scrollBy({ top: -main.clientHeight * 0.8, behavior: "smooth" }); },
     // The browser only arrow-scrolls main after a click inside it, so these scroll it themselves.
