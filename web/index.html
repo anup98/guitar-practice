@@ -1761,10 +1761,11 @@ function ampRow(c) {
   const box = el("div", { class: "amp" });
   const show = () => {
     const a = c.amp;
-    box.replaceChildren(el("span", { class: "label" }, "Amp"),
-      a ? [el("strong", {}, a.drive ? "Drive on" : "Clean"), ...AMP_KNOBS.map(([k, label]) => el("span", { class: "knob" }, `${label} `, el("b", {}, String(a[k])))), a.note && el("span", { class: "muted" }, a.note)]
-        : el("span", { class: "muted" }, "No preset for this song yet."),
-      el("button", { onclick: edit }, a ? "Change" : "Set"));
+    // replaceChildren is the DOM's own: it takes nodes, not lists, so the knobs are spread in.
+    const shown = a
+      ? [el("strong", {}, a.drive ? "Drive on" : "Clean"), ...AMP_KNOBS.map(([k, label]) => el("span", { class: "knob" }, `${label} `, el("b", {}, String(a[k])))), ...(a.note ? [el("span", { class: "muted" }, a.note)] : [])]
+      : [el("span", { class: "muted" }, "No preset for this song yet.")];
+    box.replaceChildren(el("span", { class: "label" }, "Amp"), ...shown, el("button", { onclick: edit }, a ? "Change" : "Set"));
   };
   const edit = () => {
     const v = { drive: false, gain: 5, treble: 5, middle: 5, bass: 5, note: "", ...c.amp };
@@ -1785,7 +1786,7 @@ function ampRow(c) {
         show();
       } catch (e) { showStatus(`Couldn't save the amp settings: ${e.message}`, true); }
     };
-    box.replaceChildren(el("span", { class: "label" }, "Amp"), drive, knobs, note,
+    box.replaceChildren(el("span", { class: "label" }, "Amp"), drive, ...knobs, note,
       el("button", { class: "primary", onclick: save }, "Save"), el("button", { onclick: show }, "Cancel"));
   };
   show();
