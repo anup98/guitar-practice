@@ -124,6 +124,12 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 .menu-list { position: absolute; right: 0; top: calc(100% + 0.3em); z-index: 5; display: grid; gap: 0.3em; min-width: 14em; background: var(--wood-raised); border: 2px solid var(--wood-line); border-radius: 0.5em; padding: 0.4em; box-shadow: 0 0.5em 1.5em rgba(0, 0, 0, 0.45); }
 .menu-list button { text-align: left; border-color: transparent; }
 .hint { color: var(--bone-dim); font-size: 0.8em; }
+/* Amp preset for the song: one line, edited in place. */
+.amp { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em 1em; font-size: 0.85em; margin-bottom: 1em; padding: 0.4em 0.8em; border: 2px solid var(--wood-line); border-radius: 0.5em; background: var(--wood-raised); }
+.amp .knob { font-variant-numeric: tabular-nums; }
+.amp .knob b { color: var(--pearl); }
+.amp input[type=number] { width: 3.6em; background: var(--wood); border: 2px solid var(--wood-line); border-radius: 0.4em; padding: 0.1em 0.3em; }
+.amp input[type=text] { flex: 1 1 14em; padding: 0.15em 0.5em; }
 .song-body { display: flex; min-height: 100%; }
 .sheet { flex: 1; padding: 1.2em 2.2em 4em; font-size: calc(1em * var(--sheet-scale, 1)); }
 .sheet .title { display: none; }
@@ -1626,6 +1632,8 @@ async function showSong(name) {
     guitarPart: fileNames.includes("split.json") ? JSON.parse(await getText(`songs/${enc(name)}/split.json`)).guitarPart : "guitar",
     // Synced lyrics ([{t, words}]) when lyrics.lrc has some; null when not looked up yet or none were found.
     lyrics: fileNames.includes("lyrics.lrc") ? parseLrc(await getText(`songs/${enc(name)}/lyrics.lrc`)) : null,
+    // {drive, gain, treble, middle, bass, note}: where to set the amp for this song; null when none is saved.
+    amp: fileNames.includes("amp.json") ? JSON.parse(await getText(`songs/${enc(name)}/amp.json`)) : null,
     follow: null,
   };
   if (current.lyrics && !current.lyrics.length) current.lyrics = null;
@@ -1678,6 +1686,7 @@ function renderSong() {
         menuItem(c.tabFile ? "Replace the tab" : "Add a tab", () => pickAndUpload("tab")))),
   );
   const notes = [
+    ampRow(c),
     c.busy && el("p", { class: "muted" }, "Splitting the guitar out of the backing track and detecting its chords. A 4-minute song takes about 3 minutes; reload then."),
     c.bad && el("p", { class: "error", style: "color:var(--alert)" }, `Splitting ${c.bad} failed. Upload the file again to retry. Details: /data/guitar/failed/${c.bad}.log`),
     c.guitarPart === "other" && el("p", { class: "muted" }, "No guitar was found in this recording, so “Guitar only” plays the instruments the splitter has no name for (a ukulele, keys or strings), and the band track leaves them out."),
@@ -1743,6 +1752,44 @@ function renderSong() {
   main.replaceChildren(head, body);
   if (c.view === "tab" && c.tabFile) mountTab();
   else if (player.tabApi || tabFollow) { destroyTab(); if (player.kind === "tab") selectSource(""); }
+}
+
+// The amp preset line: Clean or Drive (the drive channel), the four knobs on a 0-10 dial, and a tip. Volume is left
+// out: it depends on the room, not the song.
+const AMP_KNOBS = [["gain", "Gain"], ["treble", "Treble"], ["middle", "Middle"], ["bass", "Bass"]];
+function ampRow(c) {
+  const box = el("div", { class: "amp" });
+  const show = () => {
+    const a = c.amp;
+    box.replaceChildren(el("span", { class: "label" }, "Amp"),
+      a ? [el("strong", {}, a.drive ? "Drive on" : "Clean"), AMP_KNOBS.map(([k, label]) => el("span", { class: "knob" }, `${label} `, el("b", {}, String(a[k])))), a.note && el("span", { class: "muted" }, a.note)]
+        : el("span", { class: "muted" }, "No preset for this song yet."),
+      el("button", { onclick: edit }, a ? "Change" : "Set"));
+  };
+  const edit = () => {
+    const v = { drive: false, gain: 5, treble: 5, middle: 5, bass: 5, note: "", ...c.amp };
+    const drive = el("button", { "aria-pressed": String(v.drive), onclick: () => { v.drive = !v.drive; drive.setAttribute("aria-pressed", String(v.drive)); } }, "Drive");
+    const knobs = AMP_KNOBS.map(([k, label]) => {
+      const input = el("input", { type: "number", min: 0, max: 10, step: 0.5, "aria-label": label });
+      input.value = v[k];
+      input.addEventListener("input", () => { v[k] = Math.max(0, Math.min(10, Number(input.value) || 0)); });
+      return el("label", { class: "group" }, label, input);
+    });
+    const note = el("input", { type: "text", "aria-label": "Tip for this song", placeholder: "Tip (optional)" });
+    note.value = v.note;
+    const save = async () => {
+      v.note = note.value.trim();
+      try {
+        await putFile(`songs/${enc(c.name)}/amp.json`, JSON.stringify(v));
+        c.amp = v;
+        show();
+      } catch (e) { showStatus(`Couldn't save the amp settings: ${e.message}`, true); }
+    };
+    box.replaceChildren(el("span", { class: "label" }, "Amp"), drive, knobs, note,
+      el("button", { class: "primary", onclick: save }, "Save"), el("button", { onclick: show }, "Cancel"));
+  };
+  show();
+  return box;
 }
 
 // A Version list: the files to choose from, the one showing, and how each is named.
@@ -2212,7 +2259,7 @@ function saveDrill() {
 
 document.addEventListener("keydown", (e) => {
   const t = e.target;
-  if (t.matches("input[type=text], textarea, select") || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (t.matches("input[type=text], input[type=number], textarea, select") || e.ctrlKey || e.metaKey || e.altKey) return;
   const inSong = current !== null && !main.querySelector("textarea");
   // Caps Lock or Shift must not turn "l" into a dead "L".
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
