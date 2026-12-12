@@ -156,7 +156,7 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 .bookmark .n { color: var(--brass); font-weight: 700; margin-right: 0.4em; }
 .bookmark input { width: 9em; border: 0; border-radius: 0; }
 .loopband { position: absolute; top: 15%; height: 70%; background: rgba(214, 169, 78, 0.25); border-left: 4px solid var(--brass); border-right: 4px solid var(--brass); pointer-events: none; }
-#transport .row { gap: 0.5em 1.2em; }
+#transport .row { gap: 0.5em 1em; }
 .group { display: flex; align-items: center; gap: 0.4em; }
 .group .val { font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: center; font-weight: 700; }
 .beat { width: 0.8em; height: 0.8em; border-radius: 50%; background: var(--wood-line); }
@@ -184,7 +184,7 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
     <button id="timer" aria-pressed="false">Timer<kbd>P</kbd></button>
   </div>
   <div class="row">
-    <div class="group"><select id="source" aria-label="What plays"></select><kbd>O N G</kbd></div>
+    <select id="source" aria-label="What plays"></select>
     <div class="group"><button id="slower" aria-label="Slower">−</button><span class="val" id="speed">100%</span><button id="faster" aria-label="Faster">+</button><span class="muted">speed</span><kbd>, .</kbd></div>
     <div class="group"><button id="setA">Loop start<kbd>[</kbd></button><button id="setB">Loop end<kbd>]</kbd></button><button id="loop" aria-pressed="false">Loop<kbd>L</kbd></button><button id="trainer" aria-pressed="false" title="Each pass of the loop plays 5% faster, up to full speed">Speed up<kbd>U</kbd></button></div>
     <div class="group"><button id="metro" aria-pressed="false">Metronome<kbd>M</kbd></button><button id="bpmDown" aria-label="Slower beat">−</button><span class="val" id="bpm">80</span><button id="bpmUp" aria-label="Faster beat">+</button><span class="beat" id="beat"></span><button id="countin" aria-pressed="false" title="Four clicks at the metronome tempo before playing and before each loop restart">Count-in<kbd>I</kbd></button></div>
@@ -203,7 +203,8 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 const GOAL_MINUTES = 15;
 const TAB_EXT = ["gp", "gp3", "gp4", "gp5", "gpx", "musicxml", "xml", "capx"];
 const AUDIO_EXT = ["mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "wav"];
-const TRACK_LABELS = { "no_guitar.mp3": "Band without guitar", "original": "Full song", "guitar.mp3": "Guitar only" };
+// The hotkey sits in the label: a separate hint pushed the transport onto a third row.
+const TRACK_LABELS = { "no_guitar.mp3": "Band without guitar (N)", "original": "Full song (O)", "guitar.mp3": "Guitar only (G)" };
 
 const $ = (id) => document.getElementById(id);
 const main = $("main");
