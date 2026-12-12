@@ -453,35 +453,42 @@ function fingering(name) {
   return entry ? entry.positions[0] : null;
 }
 
-// Hearing a chord: each string a plucked string (Karplus-Strong: a burst of noise fed back through a short delay and
-// a gentle low-pass), strummed low to high at the shape's real pitches. Open strings E2 A2 D3 G3 B3 E4.
+// Hearing a chord: the shape strummed low to high at its real pitches. Open strings E2 A2 D3 G3 B3 E4.
 const OPEN_STRINGS = [40, 45, 50, 55, 59, 64];
-let strumCtx = null;
-function pluck(ctx, midi, at, gain) {
-  const sr = ctx.sampleRate;
-  const period = Math.max(2, Math.round(sr / (440 * 2 ** ((midi - 69) / 12))));
-  const buf = ctx.createBuffer(1, Math.floor(sr * 2.5), sr);
-  const d = buf.getChannelData(0);
-  for (let i = 0; i < period; i++) d[i] = Math.random() * 2 - 1;
-  for (let i = period; i < d.length; i++) d[i] = 0.497 * (d[i - period] + d[i - period + 1]);
-  const src = ctx.createBufferSource();
-  const g = ctx.createGain();
-  src.buffer = buf;
-  g.gain.value = gain;
-  src.connect(g).connect(ctx.destination);
-  src.start(at);
+// The chord ▶ sound: guitar-notes.ogg holds every note from the low E (MIDI 40) up, one every 3 s, rendered from the
+// tab's soundfont at build time (notes_midi.py). A strum plays one slice per string, low to high.
+const NOTES_LOW = 40, NOTES_SPACING = 3;
+let strumCtx = null, notesBuffer = null;
+async function loadNotes() {
+  const r = await fetch("vendor/guitar-notes.ogg");
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return strumCtx.decodeAudioData(await r.arrayBuffer());
 }
-function strum(name) {
+function playNote(midi, at, gain) {
+  const src = strumCtx.createBufferSource();
+  const g = strumCtx.createGain();
+  src.buffer = notesBuffer;
+  const ring = NOTES_SPACING - 0.3;
+  // A short fade at the end of the slice, so cutting the ringing note doesn't click.
+  g.gain.setValueAtTime(gain, at);
+  g.gain.setValueAtTime(gain, at + ring - 0.2);
+  g.gain.linearRampToValueAtTime(0, at + ring);
+  src.connect(g).connect(strumCtx.destination);
+  src.start(at, (midi - NOTES_LOW) * NOTES_SPACING, ring);
+}
+async function strum(name) {
   const pos = fingering(name);
   if (!pos) return;
   strumCtx = strumCtx || new AudioContext();
   strumCtx.resume();
+  try { notesBuffer = notesBuffer || await loadNotes(); }
+  catch (e) { showStatus(`Couldn't load the guitar sound: ${e.message}`, true); return; }
   const start = strumCtx.currentTime + 0.03;
   let k = 0;
   pos.frets.forEach((f, s) => {
     if (f < 0) return;
     const fret = f === 0 ? 0 : f + pos.baseFret - 1;
-    pluck(strumCtx, OPEN_STRINGS[s] + fret, start + 0.035 * k++, 0.22 * player.volume);
+    playNote(OPEN_STRINGS[s] + fret, start + 0.03 * k++, 0.45 * player.volume);
   });
 }
 const strumButton = (name) => el("button", { class: "strum", "aria-label": `Hear ${name}`, title: `Hear ${name}`,

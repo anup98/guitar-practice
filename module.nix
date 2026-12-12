@@ -25,6 +25,12 @@ let
     cp -r $TMPDIR/alphatab/dist/font $out/vendor/alphatab/font
     # GeneralUser GS: real guitar samples; alphaTab's bundled sonivox.sf2 sounds like a synth.
     cp ${pkgs.soundfont-generaluser-gs}/share/soundfonts/GeneralUser-GS.sf2 $out/vendor/alphatab/soundfont/
+    # The chord ▶ sound: every guitar note played through the same soundfont, one file the page slices up.
+    # +10 dB because the soundfont renders a single note at a -17 dB peak.
+    export HOME=$TMPDIR
+    ${pkgs.python3}/bin/python3 -I ${./notes_midi.py} $TMPDIR/notes.mid
+    ${pkgs.fluidsynth}/bin/fluidsynth -ni -q -g 0.8 -r 44100 -F $TMPDIR/notes.wav ${pkgs.soundfont-generaluser-gs}/share/soundfonts/GeneralUser-GS.sf2 $TMPDIR/notes.mid
+    ${pkgs.ffmpeg-headless}/bin/ffmpeg -loglevel error -i $TMPDIR/notes.wav -ac 1 -af volume=10dB -c:a libopus -b:a 64k $out/vendor/guitar-notes.ogg
     cp $TMPDIR/chordsheetjs/lib/bundle.min.js $out/vendor/chordsheet.min.js
     cp $TMPDIR/chordsdb/lib/guitar.json $out/vendor/chords-guitar.json
     cp $TMPDIR/font/files/atkinson-hyperlegible-latin-400-normal.woff2 $out/vendor/font/atkinson-400.woff2
