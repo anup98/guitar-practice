@@ -173,6 +173,20 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 .strum:hover { border-color: var(--pearl); }
 .how-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16em, 1fr)); gap: 1em; margin-top: 0.8em; }
 .how ul { margin: 0; padding-left: 1.1em; display: grid; gap: 0.35em; }
+/* The diagram guide: open on a first visit, closed once you close it. */
+.guide { margin-top: 1.6em; }
+.guide summary { cursor: pointer; list-style: none; }
+.guide summary::-webkit-details-marker { display: none; }
+.guide summary h2 { display: inline; }
+.guide summary h2::after { content: " ▾"; color: var(--bone-dim); }
+.guide:not([open]) summary h2::after { content: " ▸"; }
+.guide ul, .guide ol { margin: 0; padding-left: 1.2em; display: grid; gap: 0.35em; }
+.guide h3 { margin: 0.8em 0 0.4em; font-size: 1.05em; color: var(--brass); }
+.guide-examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(17em, 1fr)); gap: 1em; margin: 1em 0; }
+.guide-example { display: flex; gap: 1em; align-items: flex-start; }
+.guide-example figure { margin: 0; text-align: center; flex: none; }
+.guide-example svg { width: 7em; height: auto; display: block; }
+.guide-example figcaption { color: var(--pearl); font-weight: 700; font-size: 1.2em; }
 .tier { font-size: 0.62em; font-weight: 700; border-radius: 1em; padding: 0.05em 0.7em; border: 2px solid currentColor; }
 .tier.easy { color: var(--pearl); }
 .tier.medium { color: var(--brass); }
@@ -478,7 +492,7 @@ function diagram(name) {
   const cap = el("figcaption", {}, name);
   // cap is used only when there is no shape to draw; with one, the caption below also carries the play button.
   if (!pos) return el("figure", {}, cap, el("div", { class: "unknown" }, "no diagram"));
-  const W = 150, H = 170, x0 = 22, y0 = 34, sx = 22, sy = 26, frets = 5;
+  const W = 172, H = 170, x0 = 22, y0 = 34, sx = 22, sy = 26, frets = 5;
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
@@ -2158,6 +2172,47 @@ function learnCard(name, note) {
       } }, known ? "✓ Learned" : "Mark learned"));
 }
 
+// How to read a chord diagram, at the top of Learn: open until you close it, then it stays closed (per browser).
+function diagramGuide() {
+  let closed = false;
+  try { closed = localStorage.getItem("diagramGuide") === "closed"; } catch { /* open by default */ }
+  const li = (...kids) => el("li", {}, ...kids);
+  const example = (name, title, steps) => el("div", { class: "guide-example" },
+    diagram(name), el("div", {}, el("h3", {}, title), el("ol", {}, steps.map((t) => el("li", {}, t)))));
+  const guide = el("details", { class: "guide card", open: !closed },
+    el("summary", {}, el("h2", {}, "How to read a chord diagram")),
+    el("p", { class: "muted" }, "A chord diagram is a picture of the guitar neck, as if the guitar stood upright facing you. Press ▶ beside any chord's name to hear how it should sound."),
+    el("div", { class: "how-grid" },
+      el("div", {}, el("h3", {}, "The lines"), el("ul", {},
+        li(el("b", {}, "Up and down: the 6 strings. "), "Left is the thickest, low E; right is the thinnest, high e. From the left: E A D G B e."),
+        li(el("b", {}, "Across: the frets. "), "The thick bar at the top is the nut, the end of the neck by the tuning pegs."),
+        li(el("b", {}, "The gaps between frets "), "are where you press: the top gap is fret 1, the next fret 2, and so on."))),
+      el("div", {}, el("h3", {}, "The marks"), el("ul", {},
+        li(el("b", {}, "Dot: "), "press that string in that gap. The number in it is the finger: 1 index, 2 middle, 3 ring, 4 little. No thumb."),
+        li(el("b", {}, "○ above a string: "), "play it open, nothing pressed."),
+        li(el("b", {}, "× above a string: "), "don't play it; start the strum past it, or mute it."),
+        li(el("b", {}, "A long bar across strings: "), "a barre. One finger (usually 1) lies flat across all of them."),
+        li(el("b", {}, "\"3fr\" beside the top: "), "the picture starts at fret 3, not at the nut. That is how chords up the neck are drawn.")))),
+    el("div", { class: "guide-examples" },
+      example("Em", "Em: two fingers", ["Middle finger (2) on the A string, fret 2.", "Ring finger (3) on the D string, fret 2.", "Strum all six strings; the other four ring open."]),
+      example("C", "C: one string skipped", ["Ring (3) on A, fret 3. Middle (2) on D, fret 2. Index (1) on B, fret 1.", "× on the low E: start your strum on the A string."]),
+      example("Bm", "Bm: a barre", ["Index finger (1) lies flat across all six strings at fret 2: that is the long bar.", "Middle (2) on B, fret 3. Ring (3) on D and little (4) on G, fret 4.", "Roll the index finger slightly onto its bony side: the barre rings cleaner."]),
+      example("G5", "G5: up the neck", ["3fr: the top gap here is fret 3, not fret 1.", "Index (1) on the low E at fret 3; ring (3) and little (4) on A and D at fret 5.", "× on the thin three: play only the low three strings."])),
+    el("div", { class: "how-grid" },
+      el("div", {}, el("h3", {}, "For a clean chord"), el("ul", {},
+        li("Press just behind the fret wire, not in the middle of the gap: less buzz."),
+        li("Come down on your fingertips, fingers arched, so they don't touch the next string."),
+        li("Check it: pick each string one at a time. A dead or buzzing one means a finger is touching it or pressing too lightly."),
+        li("Press ▶ and compare it with yours."))),
+      el("div", {}, el("h3", {}, "Practice now (5 minutes)"), el("ol", {},
+        li("Find Em under First chords and press ▶ to hear it."),
+        li("Shape it from the example above."),
+        li("Pick each string one by one until all six ring clean."),
+        li("Press Mark learned. Then the next one the summary names.")))));
+  guide.addEventListener("toggle", () => { try { localStorage.setItem("diagramGuide", guide.open ? "open" : "closed"); } catch { /* stays as is this visit */ } });
+  return guide;
+}
+
 let learnUses = {};
 // Chords in your songs: easiest first, or the most used first. Per browser.
 let learnByUse = localStorage.getItem("learnByUse") === "1";
@@ -2211,6 +2266,7 @@ async function showLearn() {
       el("button", { class: "primary", onclick: () => (location.hash = "#/drill") }, "One-minute changes", el("kbd", {}, "D")),
       el("button", { onclick: () => (location.hash = "") }, "Songs", el("kbd", {}, "Esc"))),
     el("p", { class: "card", id: "learnSummary" }),
+    diagramGuide(),
     // The chords every guitarist needs come first, easiest to hardest; then the ones your songs add.
     LIBRARY.map(([title, about, chords]) => el("section", {},
       el("h2", {}, title), el("p", { class: "muted" }, about),
@@ -2230,14 +2286,8 @@ async function showLearn() {
           s.playChords.every((c) => practice.learned.includes(c)) && el("span", { class: "tag" }, "✓ you know every chord"),
           el("span", { class: "muted rank-why" }, songWhy(s.difficulty))))))),
     el("section", { class: "how" },
-      el("h2", {}, "How to read them"),
+      el("h2", {}, "How to read tab and chord sheets"),
       el("div", { class: "how-grid" },
-        el("div", { class: "card" }, el("h3", {}, "A chord diagram"),
-          el("ul", {},
-            el("li", {}, "You're looking at the neck head-on: the low E string is on the left, the high e on the right."),
-            el("li", {}, "The thick bar at the top is the nut. \"3fr\" beside it means the top row is the 3rd fret."),
-            el("li", {}, "A dot is where a finger presses; its number says which finger (1 index, 2 middle, 3 ring, 4 little)."),
-            el("li", {}, "○ above a string: play it open. × : don't play it. A long bar: one finger presses all those strings."))),
         el("div", { class: "card" }, el("h3", {}, "Tab"),
           el("ul", {},
             el("li", {}, "Six lines are the six strings, with the high e on top (the opposite of a diagram)."),
