@@ -1565,6 +1565,7 @@ function followTrack(api) {
     pause() { audio.pause(); },
   };
   api.midiLoaded.on(async () => {
+    if (f.timeline) return; // the reload below
     if (!audio.duration) await new Promise((r) => audio.addEventListener("loadedmetadata", r, { once: true }));
     if (tabFollow !== f) return;
     const c = current;
@@ -1574,6 +1575,9 @@ function followTrack(api) {
     // Taps are by played bar; another tab file has other bars.
     if (c.tabSync.bars !== f.timeline.bars.length) c.tabSync = { bars: f.timeline.bars.length, taps: {} };
     applyTabTimes();
+    // The player only follows sync points when the song it loaded already had them (measured: updateSyncPoints
+    // alone left the cursor on the tab's written clock). After this, updates to them apply directly.
+    api.loadMidiForScore();
   });
 }
 
