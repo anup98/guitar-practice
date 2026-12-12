@@ -1508,7 +1508,7 @@ function mountTab() {
     display: { scale: 1.6 }, // readable from the couch on a 1080p TV
     player: follow
       ? { enablePlayer: true, playerMode: alphaTab.PlayerMode.EnabledExternalMedia, scrollElement: main }
-      : { enablePlayer: true, soundFont: abs("/vendor/alphatab/soundfont/sonivox.sf2"), scrollElement: main },
+      : { enablePlayer: true, soundFont: abs("/vendor/alphatab/soundfont/GeneralUser-GS.sf2"), scrollElement: main },
   });
   api.error.on((e) => showStatus(`Couldn't show the tab: ${e.message}`, true));
   if (follow) followTrack(api);

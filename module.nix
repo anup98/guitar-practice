@@ -23,7 +23,8 @@ let
     cp ${./web/index.html} $out/index.html
     cp $TMPDIR/alphatab/dist/*.js $TMPDIR/alphatab/dist/*.mjs $out/vendor/alphatab/
     cp -r $TMPDIR/alphatab/dist/font $out/vendor/alphatab/font
-    cp $TMPDIR/alphatab/dist/soundfont/sonivox.sf2 $out/vendor/alphatab/soundfont/
+    # GeneralUser GS: real guitar samples; alphaTab's bundled sonivox.sf2 sounds like a synth.
+    cp ${pkgs.soundfont-generaluser-gs}/share/soundfonts/GeneralUser-GS.sf2 $out/vendor/alphatab/soundfont/
     cp $TMPDIR/chordsheetjs/lib/bundle.min.js $out/vendor/chordsheet.min.js
     cp $TMPDIR/chordsdb/lib/guitar.json $out/vendor/chords-guitar.json
     cp $TMPDIR/font/files/atkinson-hyperlegible-latin-400-normal.woff2 $out/vendor/font/atkinson-400.woff2
