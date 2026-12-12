@@ -161,13 +161,16 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 .learn h2 { margin-bottom: 0.2em; }
 .learn h3 { margin: 0 0 0.4em; font-size: 1.05em; color: var(--brass); }
 .learn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5em, 1fr)); gap: 0.8em; margin-top: 0.8em; }
-.learn-card { display: grid; justify-items: center; gap: 0.3em; padding: 0.6em 0.4em 0.7em; border-radius: 0.6em; }
+.learn-card { display: grid; justify-items: center; gap: 0.3em; padding: 0.6em 0.4em 0.7em; border-radius: 0.6em; border: 2px solid var(--wood-line); background: var(--wood); }
 .learn-card svg { width: 6.5em; height: auto; display: block; }
 .learn-card figure { margin: 0; text-align: center; }
 .learn-card figcaption { color: var(--pearl); font-weight: 700; font-size: 1.2em; }
-.learn-card .tick { font-size: 0.8em; border: 2px dashed var(--wood-line); border-radius: 1em; padding: 0 0.8em; color: var(--bone-dim); }
-.learn-card[aria-pressed="true"] { background: var(--wood-raised); border-color: var(--pearl); color: var(--bone); }
-.learn-card[aria-pressed="true"] .tick { border: 2px solid var(--pearl); background: var(--pearl); color: var(--ink); font-weight: 700; }
+.learn-card .tick { font-size: 0.8em; border: 2px dashed var(--wood-line); border-radius: 1em; padding: 0 0.8em; color: var(--bone-dim); background: none; }
+.learn-card.known { background: var(--wood-raised); border-color: var(--pearl); }
+.learn-card .tick[aria-pressed="true"] { border: 2px solid var(--pearl); background: var(--pearl); color: var(--ink); font-weight: 700; }
+/* ▶ beside a chord's name: hear the shape strummed. */
+.strum { font-size: 0.6em; line-height: 1; padding: 0.25em 0.45em; margin-left: 0.4em; border-radius: 50%; vertical-align: middle; color: var(--pearl); background: none; border-color: var(--wood-line); }
+.strum:hover { border-color: var(--pearl); }
 .how-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16em, 1fr)); gap: 1em; margin-top: 0.8em; }
 .how ul { margin: 0; padding-left: 1.1em; display: grid; gap: 0.35em; }
 .tier { font-size: 0.62em; font-weight: 700; border-radius: 1em; padding: 0.05em 0.7em; border: 2px solid currentColor; }
@@ -436,9 +439,44 @@ function fingering(name) {
   return entry ? entry.positions[0] : null;
 }
 
+// Hearing a chord: each string a plucked string (Karplus-Strong: a burst of noise fed back through a short delay and
+// a gentle low-pass), strummed low to high at the shape's real pitches. Open strings E2 A2 D3 G3 B3 E4.
+const OPEN_STRINGS = [40, 45, 50, 55, 59, 64];
+let strumCtx = null;
+function pluck(ctx, midi, at, gain) {
+  const sr = ctx.sampleRate;
+  const period = Math.max(2, Math.round(sr / (440 * 2 ** ((midi - 69) / 12))));
+  const buf = ctx.createBuffer(1, Math.floor(sr * 2.5), sr);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < period; i++) d[i] = Math.random() * 2 - 1;
+  for (let i = period; i < d.length; i++) d[i] = 0.497 * (d[i - period] + d[i - period + 1]);
+  const src = ctx.createBufferSource();
+  const g = ctx.createGain();
+  src.buffer = buf;
+  g.gain.value = gain;
+  src.connect(g).connect(ctx.destination);
+  src.start(at);
+}
+function strum(name) {
+  const pos = fingering(name);
+  if (!pos) return;
+  strumCtx = strumCtx || new AudioContext();
+  strumCtx.resume();
+  const start = strumCtx.currentTime + 0.03;
+  let k = 0;
+  pos.frets.forEach((f, s) => {
+    if (f < 0) return;
+    const fret = f === 0 ? 0 : f + pos.baseFret - 1;
+    pluck(strumCtx, OPEN_STRINGS[s] + fret, start + 0.035 * k++, 0.22 * player.volume);
+  });
+}
+const strumButton = (name) => el("button", { class: "strum", "aria-label": `Hear ${name}`, title: `Hear ${name}`,
+  onclick: (e) => { e.stopPropagation(); e.currentTarget.blur(); strum(name); } }, "▶");
+
 function diagram(name) {
   const pos = fingering(name);
   const cap = el("figcaption", {}, name);
+  // cap is used only when there is no shape to draw; with one, the caption below also carries the play button.
   if (!pos) return el("figure", {}, cap, el("div", { class: "unknown" }, "no diagram"));
   const W = 150, H = 170, x0 = 22, y0 = 34, sx = 22, sy = 26, frets = 5;
   const ns = "http://www.w3.org/2000/svg";
@@ -466,7 +504,7 @@ function diagram(name) {
       if (finger) add("text", { x, y: y0 + (f - 0.5) * sy + 5, fill: "#2a1d17", "font-size": 13, "font-weight": 700, "text-anchor": "middle" }).textContent = finger;
     }
   });
-  return el("figure", {}, svg, cap);
+  return el("figure", {}, svg, el("figcaption", {}, name, strumButton(name)));
 }
 
 /* ---------- Player: audio files or the tab's own synth, one set of controls ---------- */
@@ -673,7 +711,7 @@ function showRailChord(now, next) {
   box.dataset.next = next || "";
   box.hidden = !now;
   box.replaceChildren(...(now ? [diagram(now), next && el("div", { class: "next" }, "then", diagram(next))] : []));
-  for (const f of box.parentElement.querySelectorAll(":scope > figure")) f.classList.toggle("on", f.querySelector("figcaption").textContent === now);
+  for (const f of box.parentElement.querySelectorAll(":scope > figure")) f.classList.toggle("on", f.querySelector("figcaption").firstChild.textContent === now);
 }
 
 /* ---------- Following the sheet: a time for every chord on it (songs/<name>/sync.json holds the taps) ---------- */
@@ -2106,13 +2144,18 @@ function toggleLearned(name) {
   savePractice();
 }
 
-// A chord card: its diagram, a line under it, and a tick for "I know this one". The whole card is the button.
+// A chord card: its diagram (with ▶ to hear it), a line under it, and a tick for "I know this one".
 function learnCard(name, note) {
   const known = practice.learned.includes(name);
-  return el("button", { class: "learn-card", "aria-pressed": String(known), title: known ? "Learned. Press to untick." : "Press when you can play it cleanly",
-    onclick: (e) => { toggleLearned(name); e.currentTarget.replaceWith(learnCard(name, note)); document.querySelector(`.learn-card[data-chord="${CSS.escape(name)}"]`)?.focus(); updateLearnSummary(); },
-    "data-chord": name },
-  diagram(name), note && el("span", { class: "muted" }, note), el("span", { class: "tick" }, known ? "✓ Learned" : "Mark learned"));
+  return el("div", { class: known ? "learn-card known" : "learn-card", "data-chord": name },
+    diagram(name), note && el("span", { class: "muted" }, note),
+    el("button", { class: "tick", "aria-pressed": String(known), title: known ? "Learned. Press to untick." : "Press when you can play it cleanly",
+      onclick: (e) => {
+        toggleLearned(name);
+        e.currentTarget.closest(".learn-card").replaceWith(learnCard(name, note));
+        document.querySelector(`.learn-card[data-chord="${CSS.escape(name)}"] .tick`)?.focus();
+        updateLearnSummary();
+      } }, known ? "✓ Learned" : "Mark learned"));
 }
 
 let learnUses = {};
@@ -2208,7 +2251,7 @@ async function showLearn() {
             el("li", {}, "Capo 2 on the first line: put a capo on the 2nd fret and play the shapes as written."),
             el("li", {}, "On a song, Shapes (H) draws every chord's diagram right on the sheet.")))))));
   updateLearnSummary();
-  main.querySelector(".learn-card")?.focus();
+  main.querySelector(".learn-card .tick")?.focus();
 }
 
 /* ---------- One-minute chord changes: switch between two chords for a minute and count the changes ---------- */
