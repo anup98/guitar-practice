@@ -133,6 +133,16 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 .rail svg { width: 5.6em; height: auto; display: block; }
 .rail figcaption { color: var(--pearl); font-weight: 700; }
 .rail .unknown { color: var(--bone-dim); font-size: 0.8em; }
+/* While the song plays: the chord being played, big enough to read from the couch, and the next one under it. */
+.rail { width: 17em; }
+.rail-now { grid-column: 1 / -1; position: sticky; top: -1.2em; z-index: 1; width: calc(100% + 2em); margin: -1.2em -1em 0; padding: 1em 1em 0.8em; background: var(--wood); border-bottom: 2px solid var(--wood-line); display: grid; justify-items: center; gap: 0.3em; }
+.rail-now svg { width: 100%; max-width: 14em; }
+.rail-now figcaption { font-size: 2.2em; line-height: 1.1; }
+.rail-now .next { display: flex; align-items: center; gap: 0.6em; color: var(--bone-dim); }
+.rail-now .next svg { width: 4.5em; }
+.rail-now .next figcaption { font-size: 1.1em; color: var(--bone-dim); }
+.rail > figure.on figcaption { color: var(--brass); }
+.rail > figure.on svg { outline: 3px solid var(--brass); outline-offset: 2px; border-radius: 4px; }
 .nowchord { display: flex; align-items: baseline; gap: 0.8em; margin-bottom: 0.8em; }
 .nowchord .now { font-size: 3.2em; font-weight: 700; color: var(--pearl); min-width: 2.5ch; line-height: 1; }
 .nowchord .next { font-size: 1.2em; }
@@ -582,6 +592,19 @@ function showDetectedChord(changes, t) {
   const next = changes.slice(i + 1).find((ch) => ch.chord !== "N" && ch.chord !== now);
   $("nowChord").textContent = now === "N" ? "–" : now;
   $("nextChord").textContent = next ? `then ${next.chord}` : "";
+  // A followed sheet shows its own chord there instead: the sheet may be in capo shapes, the recording sounds a key higher.
+  if (!(current.follow && current.view === "chords")) showRailChord(now === "N" ? null : now, next && next.chord);
+}
+
+// The big shape at the top of the rail, and the rail's own small shape of it lit. Redrawn only when the chord changes.
+function showRailChord(now, next) {
+  const box = $("railNow");
+  if (!box || (box.dataset.now === (now || "") && box.dataset.next === (next || ""))) return;
+  box.dataset.now = now || "";
+  box.dataset.next = next || "";
+  box.hidden = !now;
+  box.replaceChildren(...(now ? [diagram(now), next && el("div", { class: "next" }, "then", diagram(next))] : []));
+  for (const f of box.parentElement.querySelectorAll(":scope > figure")) f.classList.toggle("on", f.querySelector("figcaption").textContent === now);
 }
 
 /* ---------- Following the sheet: a time for every chord on it (songs/<name>/sync.json holds the taps) ---------- */
@@ -967,6 +990,9 @@ function followSheet(t) {
   const oldRow = f.shown >= 0 ? f.els[f.shown].closest(".row") : null;
   for (const e of main.querySelectorAll(".chord-sheet .playing")) e.classList.remove("playing");
   f.shown = i;
+  const name = (k) => f.els[k].textContent.trim();
+  const next = f.els.findIndex((e, k) => k > i && name(k) !== (i >= 0 ? name(i) : ""));
+  showRailChord(i >= 0 ? name(i) : null, i >= 0 && next >= 0 ? name(next) : null);
   if (i < 0) return;
   const row = f.els[i].closest(".row");
   f.els[i].classList.add("playing");
@@ -1541,10 +1567,11 @@ function renderSong() {
     const how = player.kind === "tab"
       ? el("p", { class: "hint" }, "Playing the tab's notes. Pick Full song, Band or Guitar only below to play along with the recording.")
       : following && el("p", { class: "hint" }, "The tab follows the recording. Tab playback below plays just the tab's notes.");
-    const rail = el("aside", { class: "rail", "aria-label": "Chord shapes" }, [...songChords(c)].map(diagram));
+    const shapes = [...songChords(c)].map(diagram);
+    const rail = el("aside", { class: "rail", "aria-label": "Chord shapes" }, banner && railNow(), shapes);
     body = el("div", { class: "song-body" },
       el("div", { class: "tab-col" }, notes, banner, how, el("label", { id: "tabtrackrow", class: "row", hidden: true }, el("span", { class: "label" }, "Part"), track), el("div", { class: "tab-paper", id: "tabhost" })),
-      rail.childElementCount ? rail : null);
+      shapes.length || banner ? rail : null);
   } else {
     const sheet = el("div", { class: "sheet", style: `--sheet-scale:${c.scale}` }, notes);
     const rail = el("aside", { class: "rail", "aria-label": "Chord shapes" });
@@ -1578,12 +1605,15 @@ function renderSong() {
       for (const d of c.detected) if (d.chord !== "N") chords.add(d.chord);
     } else if (!chords.size) sheet.append(el("p", { class: "empty muted" }, "No chords yet. Press Add chords and paste them in, chords above lyrics."));
     rail.append(...[...chords].map(diagram));
-    body = el("div", { class: "song-body" }, sheet, rail.childElementCount ? rail : null);
+    if (c.detected) rail.prepend(railNow());
+    body = el("div", { class: "song-body" }, sheet, chords.size ? rail : null);
   }
   main.replaceChildren(head, body);
   if (c.view === "tab" && c.tabFile) mountTab();
   else if (player.tabApi || tabFollow) { destroyTab(); if (player.kind === "tab") selectSource(""); }
 }
+
+const railNow = () => el("div", { class: "rail-now", id: "railNow", hidden: true, "aria-live": "polite" });
 
 // The chords for the shapes rail: the sheet's, in its current key, else the ones detected in the recording.
 function songChords(c) {
