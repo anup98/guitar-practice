@@ -184,7 +184,7 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
     <button id="timer" aria-pressed="false">Timer<kbd>P</kbd></button>
   </div>
   <div class="row">
-    <select id="source" aria-label="What plays"></select>
+    <div class="group"><select id="source" aria-label="What plays"></select><kbd>O N G</kbd></div>
     <div class="group"><button id="slower" aria-label="Slower">−</button><span class="val" id="speed">100%</span><button id="faster" aria-label="Faster">+</button><span class="muted">speed</span><kbd>, .</kbd></div>
     <div class="group"><button id="setA">Loop start<kbd>[</kbd></button><button id="setB">Loop end<kbd>]</kbd></button><button id="loop" aria-pressed="false">Loop<kbd>L</kbd></button><button id="trainer" aria-pressed="false" title="Each pass of the loop plays 5% faster, up to full speed">Speed up<kbd>U</kbd></button></div>
     <div class="group"><button id="metro" aria-pressed="false">Metronome<kbd>M</kbd></button><button id="bpmDown" aria-label="Slower beat">−</button><span class="val" id="bpm">80</span><button id="bpmUp" aria-label="Faster beat">+</button><span class="beat" id="beat"></span><button id="countin" aria-pressed="false" title="Four clicks at the metronome tempo before playing and before each loop restart">Count-in<kbd>I</kbd></button></div>
@@ -889,6 +889,12 @@ function selectSource(value, keepPlace = false) {
 // Hand focus back to the page: while the list has focus the hotkeys are off (Space would reopen it).
 $("source").addEventListener("change", (e) => { selectSource(e.target.value, true); e.target.blur(); });
 $("source").addEventListener("keydown", (e) => { if (e.key === "Escape") e.target.blur(); });
+// Hotkeys O, N, G: switch to a backing track by its TRACK_LABELS key, keeping place, loop and speed.
+function pickSource(key) {
+  const opt = [...$("source").options].find((o) => o.textContent === TRACK_LABELS[key]);
+  if (opt) selectSource(opt.value, true);
+  else showStatus(`This song has no "${TRACK_LABELS[key]}" track.`, true);
+}
 
 /* ---------- Bookmarks (songs/<name>/bookmarks.json): jump to a spot, or loop from it to the next one ---------- */
 
@@ -1463,6 +1469,9 @@ document.addEventListener("keydown", (e) => {
     u: () => player.setTrainer(!player.trainer),
     i: () => player.setCountIn(!player.countIn),
     m: () => metro.toggle(),
+    o: () => pickSource("original"),
+    n: () => pickSource("no_guitar.mp3"),
+    g: () => pickSource("guitar.mp3"),
     b: () => addBookmark(),
     s: () => tapNextLine(),
     f: () => resumeFollow(),
