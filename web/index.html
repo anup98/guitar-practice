@@ -124,6 +124,9 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 .menu-list { position: absolute; right: 0; top: calc(100% + 0.3em); z-index: 5; display: grid; gap: 0.3em; min-width: 14em; background: var(--wood-raised); border: 2px solid var(--wood-line); border-radius: 0.5em; padding: 0.4em; box-shadow: 0 0.5em 1.5em rgba(0, 0, 0, 0.45); }
 .menu-list button { text-align: left; border-color: transparent; }
 .hint { color: var(--bone-dim); font-size: 0.8em; }
+.capo { color: var(--ink); background: var(--brass); font-weight: 700; border-radius: 1em; padding: 0.05em 0.8em; white-space: nowrap; }
+.capo.none { color: var(--bone-dim); background: none; border: 2px solid var(--wood-line); font-weight: 400; }
+.songs .capo { font-size: 0.62em; }
 /* Amp preset for the song: one line, edited in place. */
 .amp { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em 1em; font-size: 0.85em; margin-bottom: 1em; padding: 0.4em 0.8em; border: 2px solid var(--wood-line); border-radius: 0.5em; background: var(--wood-raised); }
 .amp .knob { font-variant-numeric: tabular-nums; }
@@ -1387,6 +1390,13 @@ function songDifficulty(chords, pace) {
   return { score, tier: tierOf(score, SONG_TIERS), hardest: hardest[0], count: scored.length, pace };
 }
 
+// The capo fret a sheet asks for ("Capo 3", "{capo: 3}", "capo on the 3rd fret"); 0 when it names none.
+function capoOf(text) {
+  const m = /capo\s*[:=]?\s*(?:on\s+(?:the\s+)?)?(\d{1,2})/i.exec(text || "");
+  return m ? Number(m[1]) : 0;
+}
+const capoTag = (n, id) => el("span", { class: n ? "capo" : "capo none", id, title: n ? `Put a capo on fret ${n}: the chords are the shapes you play` : "No capo" }, n ? `Capo ${n}` : "No capo");
+
 async function songContents(name) {
   const files = (await listDir(`songs/${enc(name)}/`)).filter((f) => f.type === "file");
   const has = (n) => files.some((f) => f.name === n);
@@ -1396,9 +1406,11 @@ async function songContents(name) {
   const meta = has("versions.json") ? JSON.parse(await getText(`songs/${enc(name)}/versions.json`)) : {};
   const sheetFiles = files.map((f) => f.name).filter(isSheetFile);
   const sheet = pickSheet(sheetFiles, meta);
-  let chords = [];
+  let chords = [], capo = 0;
   if (sheet && sheet !== "detected") {
-    const song = new ChordSheetJS.ChordProParser().parse(await getText(`songs/${enc(name)}/${enc(sheet)}`));
+    const text = await getText(`songs/${enc(name)}/${enc(sheet)}`);
+    capo = capoOf(text);
+    const song = new ChordSheetJS.ChordProParser().parse(text);
     for (const line of song.lines) for (const item of line.items) if (item.chords) chords.push(item.chords);
   }
   if (!chords.some(fingering)) chords = detected.filter((d) => d.chord !== "N").map((d) => d.chord);
@@ -1406,6 +1418,7 @@ async function songContents(name) {
   const pace = detected.length > 1 ? (detected.length - 1) / (detected.at(-1).t / 60) : 0;
   return {
     playChords: chords,
+    capo,
     difficulty: songDifficulty(chords, pace),
     song: files.some((f) => f.name.startsWith("original.")),
     split: has("no_guitar.mp3") && has("guitar.mp3"),
@@ -1469,6 +1482,7 @@ async function showHome() {
         el("span", { class: "song-name" },
           el("span", {}, n),
           contents.get(n).difficulty && tierTag(contents.get(n).difficulty.tier, songWhy(contents.get(n).difficulty)),
+          contents.get(n).capo > 0 && capoTag(contents.get(n).capo),
           practice.songs[n] >= 60 && el("span", { class: "muted" }, minutes(practice.songs[n])),
           state.busy.has(n) && el("span", { class: "tag busy" }, "splitting guitar out"),
           state.bad.has(n) && el("span", { class: "tag bad" }, "split failed")),
@@ -1667,6 +1681,8 @@ function renderSong() {
   const head = el("div", { class: "song-head" },
     el("button", { onclick: () => (location.hash = ""), "aria-label": "Back to songs" }, "← Songs", el("kbd", {}, "Esc")),
     el("h1", {}, c.name),
+    // The sheet's capo, or the shown tab part's once the tab has loaded.
+    c.view === "tab" && c.tabFile ? capoTag(0, "capoBadge") : c.sheetText && capoTag(capoOf(c.sheetText), "capoBadge"),
     el("button", { class: "fav", "aria-pressed": String(fav), "aria-label": "Favorite", onclick: () => { toggleFavorite(c.name); renderSong(); }, title: "Favorite (V): listed first on the home screen" }, fav ? "★" : "☆"),
     practice.songs[c.name] >= 60 && el("span", { class: "muted", title: "Time practiced on this song" }, minutes(practice.songs[c.name])),
     el("span", { class: "spacer" }),
@@ -1849,6 +1865,12 @@ async function findVersions(c) {
   showStatus(`${todo.length - failed.length} new versions by ${artist}${failed.length ? `; ${failed.length} failed (${failed.join("; ")})` : ""}.`, failed.length > 0);
 }
 
+function showTabCapo(score) {
+  const track = score.tracks[current.tabTrack || 0];
+  const badge = $("capoBadge");
+  if (track && badge) badge.replaceWith(capoTag(track.staves[0].capo || 0, "capoBadge"));
+}
+
 const railNow = () => el("div", { class: "rail-now", id: "railNow", hidden: true, "aria-live": "polite" });
 
 // The chords for the shapes rail: the sheet's, in its current key, else the ones detected in the recording.
@@ -1960,8 +1982,10 @@ function mountTab() {
     pick.value = current.tabTrack;
     $("tabtrackrow").hidden = score.tracks.length < 2;
     if (current.tabTrack) api.renderTracks([score.tracks[current.tabTrack]]);
+    showTabCapo(score);
   });
   pick.addEventListener("change", () => {
+    setTimeout(() => showTabCapo(api.score));
     current.tabTrack = Number(pick.value);
     api.renderTracks([api.score.tracks[current.tabTrack]]);
     pick.blur();
@@ -2102,6 +2126,9 @@ function updateLearnSummary() {
   if (!box) return;
   const ranked = Object.entries(learnUses).sort((a, b) => b[1].length - a[1].length || byEase(a[0], b[0]));
   const known = ranked.filter(([c]) => practice.learned.includes(c)).length;
+  // The first chords before anything a song needs, then the song chords most songs share.
+  const first = [...LIBRARY[0][2]].sort(byEase);
+  const firstLeft = first.filter((c) => !practice.learned.includes(c));
   const next = ranked.find(([c]) => !practice.learned.includes(c));
   // A song is ready when every chord it needs is ticked.
   const songs = [...new Set(ranked.flatMap(([, s]) => s))];
@@ -2109,7 +2136,9 @@ function updateLearnSummary() {
   box.replaceChildren(
     el("strong", {}, `You know ${known} of the ${ranked.length} chords in your songs.`),
     songs.length > 0 && el("span", {}, ` Songs you know every chord of: ${ready.length ? ready.sort().join(", ") : "none yet"}.`),
-    next && el("span", {}, ` Learn ${next[0]} next: it's in ${next[1].length} ${next[1].length === 1 ? "song" : "songs"}.`));
+    firstLeft.length
+      ? el("span", {}, ` First chords: ${first.length - firstLeft.length} of ${first.length}. Learn ${firstLeft[0]} next.`)
+      : next && el("span", {}, ` Learn ${next[0]} next: it's in ${next[1].length} ${next[1].length === 1 ? "song" : "songs"}.`));
 }
 
 function songChordsGrid() {
@@ -2139,6 +2168,10 @@ async function showLearn() {
       el("button", { class: "primary", onclick: () => (location.hash = "#/drill") }, "One-minute changes", el("kbd", {}, "D")),
       el("button", { onclick: () => (location.hash = "") }, "Songs", el("kbd", {}, "Esc"))),
     el("p", { class: "card", id: "learnSummary" }),
+    // The chords every guitarist needs come first, easiest to hardest; then the ones your songs add.
+    LIBRARY.map(([title, about, chords]) => el("section", {},
+      el("h2", {}, title), el("p", { class: "muted" }, about),
+      el("div", { class: "learn-grid" }, [...chords].sort(byEase).map((c) => learnCard(c, chordNote(c)))))),
     el("section", {},
       el("div", { class: "home-head" }, el("h2", {}, "Chords in your songs"), Object.keys(uses).length > 0 && sortBtns),
       el("p", { class: "muted" }, "Tick each one when you can play it cleanly. Easy, Medium and Hard come from the shape: fingers used, the stretch across frets, and barres."),
@@ -2153,9 +2186,6 @@ async function showLearn() {
           el("span", { class: "rank-name" }, n), tierTag(s.difficulty.tier, ""),
           s.playChords.every((c) => practice.learned.includes(c)) && el("span", { class: "tag" }, "✓ you know every chord"),
           el("span", { class: "muted rank-why" }, songWhy(s.difficulty))))))),
-    LIBRARY.map(([title, about, chords]) => el("section", {},
-      el("h2", {}, title), el("p", { class: "muted" }, about),
-      el("div", { class: "learn-grid" }, [...chords].sort(byEase).map((c) => learnCard(c, chordNote(c)))))),
     el("section", { class: "how" },
       el("h2", {}, "How to read them"),
       el("div", { class: "how-grid" },
