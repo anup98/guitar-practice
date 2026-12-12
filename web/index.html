@@ -222,6 +222,7 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 .bookmark input { width: 9em; border: 0; border-radius: 0; }
 .loopband { position: absolute; top: 15%; height: 70%; background: rgba(214, 169, 78, 0.25); border-left: 4px solid var(--brass); border-right: 4px solid var(--brass); pointer-events: none; }
 #transport .row { gap: 0.5em 1.4em; }
+#volume { width: 7em; accent-color: var(--pearl); }
 .group { display: flex; align-items: center; gap: 0.4em; }
 .group .val { font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: center; font-weight: 700; }
 .beat { width: 0.8em; height: 0.8em; border-radius: 50%; background: var(--wood-line); }
@@ -251,6 +252,7 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
   <div class="row">
     <div class="seg" id="source" role="group" aria-label="What plays"></div>
     <div class="group"><span class="label">Speed</span><button id="slower" aria-label="Slower">−</button><span class="val" id="speed">100%</span><button id="faster" aria-label="Faster">+</button></div>
+    <label class="group" title="Every track and the tab play at the same level; this sets how loud"><span class="label">Volume</span><input type="range" id="volume" min="0" max="100" step="5"><span class="val" id="volumeVal"></span></label>
     <div class="group"><button id="setA">Loop start<kbd>[</kbd></button><button id="setB">Loop end<kbd>]</kbd></button><button id="loop" aria-pressed="false">Loop<kbd>L</kbd></button></div>
     <span class="spacer"></span>
     <button id="toolsBtn" aria-expanded="false" aria-controls="tools">Practice tools ▾</button>
@@ -275,6 +277,7 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 
 const GOAL_MINUTES = 15;
 const TAB_EXT = ["gp", "gp3", "gp4", "gp5", "gpx", "musicxml", "xml", "capx"];
+const SOUNDFONT = "/vendor/alphatab/soundfont/GeneralUser-GS.sf2";
 const AUDIO_EXT = ["mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "wav"];
 // The song's tracks in the order their buttons show, each with its hotkey.
 const TRACKS = [["original", "Full song", "O"], ["no_guitar.mp3", "Band, no guitar", "N"], ["guitar.mp3", "Guitar only", "G"]];
@@ -461,11 +464,68 @@ function diagram(name) {
 
 const audio = new Audio();
 audio.preservesPitch = true;
+
+// Volume: every track plays at the same level, from its loudness measured once (levels.json beside the song, mean dB)
+// or, for the tab, measured from 60 s of the tab rendered on the spot. The tab's synth came out 12 dB under a full
+// recording, and the guitar-only track 6 to 10 dB under its song. The recording goes through Web Audio so a quiet
+// track can be turned up past the element's 100%.
+const LEVEL_DB = -18, MAX_BOOST_DB = 15;
+const out = { ctx: null, gain: null };
+function audioOut() {
+  if (!out.ctx) {
+    out.ctx = new AudioContext();
+    out.gain = out.ctx.createGain();
+    // A limiter after the boost: mean loudness counts the silences, so a sparse guitar part gets turned up a lot and
+    // its loud strums would clip without it.
+    const limit = new DynamicsCompressorNode(out.ctx, { threshold: -3, knee: 0, ratio: 20, attack: 0.002, release: 0.1 });
+    out.ctx.createMediaElementSource(audio).connect(out.gain).connect(limit).connect(out.ctx.destination);
+    audio.volume = 1;
+    applyVolume();
+  }
+  out.ctx.resume();
+}
+const levelGain = (db) => (typeof db === "number" ? 10 ** (Math.min(MAX_BOOST_DB, LEVEL_DB - db) / 20) : 1);
+function applyVolume() {
+  const key = player.sourceKey;
+  const g = player.volume * levelGain(key === "tab" ? player.tabLevel : current && current.levels && current.levels[key]);
+  if (out.gain) out.gain.gain.value = g;
+  else audio.volume = Math.min(1, g);
+  if (player.tabApi) player.tabApi.masterVolume = g;
+  $("volume").value = Math.round(player.volume * 100);
+  $("volumeVal").textContent = `${Math.round(player.volume * 100)}%`;
+}
+function setVolume(v) {
+  player.volume = Math.max(0, Math.min(1, v));
+  try { localStorage.setItem("volume", String(player.volume)); } catch { /* the level still applies for this visit */ }
+  applyVolume();
+}
+
+// The tab's own loudness: 60 s rendered offline with the same soundfont, as mean dB like levels.json. Once per tab file.
+const tabLevels = new Map();
+async function measureTab(api, url) {
+  if (!tabLevels.has(url)) {
+    const opts = new alphaTab.synth.AudioExportOptions();
+    opts.soundFonts = [new Uint8Array(await (await fetch(SOUNDFONT)).arrayBuffer())];
+    const exporter = await api.exportAudio(opts);
+    let sum = 0, n = 0;
+    for (let ms = 0; ms < 60000; ms += 1000) {
+      const chunk = await exporter.render(1000);
+      if (!chunk) break;
+      for (const v of chunk.samples) { sum += v * v; n++; }
+    }
+    exporter.destroy();
+    tabLevels.set(url, n && sum ? 10 * Math.log10(sum / n) : null);
+  }
+  return tabLevels.get(url);
+}
 const player = {
   kind: null, // "audio" | "tab" | null
   tabApi: null,
   tabPlaying: false,
   rate: 1,
+  volume: (() => { try { return Number(localStorage.getItem("volume") ?? 0.8); } catch { return 0.8; } })(),
+  sourceKey: null, // what plays: a TRACKS key, "tab" or null
+  tabLevel: null, // the tab's measured loudness in dB, once known
   a: null, b: null, looping: false,
   trainer: false, // speed trainer: each loop pass 5% faster, up to 100%
   countIn: false, // four clicks before playing and before each loop restart
@@ -521,7 +581,7 @@ const player = {
   },
 };
 
-function playAudio() { audio.play().catch((e) => showStatus(`Couldn't play: ${e.message}`, true)); }
+function playAudio() { audioOut(); audio.play().catch((e) => showStatus(`Couldn't play: ${e.message}`, true)); }
 
 // Four clicks (first accented) at the metronome tempo scaled to the playback speed, then `then`. Space during the
 // clicks cancels.
@@ -1111,6 +1171,8 @@ function selectSource(value, keepPlace = false) {
     }
   } else player.kind = null;
   markSource(value);
+  player.sourceKey = value === "tab" ? "tab" : [...$("source").querySelectorAll("button")].find((b) => b.dataset.value === value)?.dataset.key || null;
+  applyVolume();
   syncPlayButton();
   drawLoop();
   renderBookmarks();
@@ -1503,6 +1565,8 @@ async function showSong(name) {
     // {count: chords on the sheet, taps: {chord index: seconds}}: lines pinned by hand while following the sheet.
     sync: fileNames.includes("sync.json") ? JSON.parse(await getText(`songs/${enc(name)}/sync.json`)) : { count: 0, taps: {} },
     // "other" when the splitter found no guitar and used Demucs' "other" part (a ukulele, for one).
+    // {track key: mean dB}, written by the splitter; without it the track plays unlevelled.
+    levels: fileNames.includes("levels.json") ? JSON.parse(await getText(`songs/${enc(name)}/levels.json`)) : null,
     guitarPart: fileNames.includes("split.json") ? JSON.parse(await getText(`songs/${enc(name)}/split.json`)).guitarPart : "guitar",
     // Synced lyrics ([{t, words}]) when lyrics.lrc has some; null when not looked up yet or none were found.
     lyrics: fileNames.includes("lyrics.lrc") ? parseLrc(await getText(`songs/${enc(name)}/lyrics.lrc`)) : null,
@@ -1700,7 +1764,7 @@ function mountTab() {
     display: { scale: 1.6 }, // readable from the couch on a 1080p TV
     player: follow
       ? { enablePlayer: true, playerMode: alphaTab.PlayerMode.EnabledExternalMedia, scrollElement: main }
-      : { enablePlayer: true, soundFont: abs("/vendor/alphatab/soundfont/GeneralUser-GS.sf2"), scrollElement: main },
+      : { enablePlayer: true, soundFont: abs(SOUNDFONT), scrollElement: main },
   });
   api.error.on((e) => showStatus(`Couldn't show the tab: ${e.message}`, true));
   if (follow) followTrack(api);
@@ -1709,6 +1773,12 @@ function mountTab() {
     player.tabDuration = 0;
     api.playbackSpeed = player.rate;
     api.countInVolume = player.countIn ? 1 : 0;
+    player.tabLevel = null;
+    applyVolume();
+    const tabUrl = abs(`/library/songs/${enc(current.name)}/${enc(current.tabFile)}`);
+    api.scoreLoaded.on(() => measureTab(api, tabUrl)
+      .then((db) => { if (player.tabApi === api) { player.tabLevel = db; applyVolume(); } })
+      .catch((e) => showStatus(`Couldn't measure the tab's loudness, so it plays unlevelled: ${e.message}`, true)));
   }
   // A band file holds several parts (rhythm, solo, bass); alphaTab draws only the first unless told otherwise.
   const pick = $("tabtrack");
@@ -2091,6 +2161,8 @@ document.addEventListener("keydown", (e) => {
 });
 
 $("play").addEventListener("click", () => player.toggle());
+$("volume").addEventListener("input", (e) => setVolume(e.target.value / 100));
+$("volume").addEventListener("change", (e) => e.target.blur());
 $("slower").addEventListener("click", () => player.setRate(player.rate - 0.05));
 $("faster").addEventListener("click", () => player.setRate(player.rate + 0.05));
 $("setA").addEventListener("click", () => player.setLoopPoint("a"));

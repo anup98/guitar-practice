@@ -6,7 +6,7 @@
 #   - Chordino (chord-extractor) detects the chords over time, for the page's live chord display.
 # Both run in the official python image from venvs installed once from demucs-requirements.txt and
 # chords-requirements.txt (the full image, not slim: the vamp package compiles at install).
-# Success: songs/<name>/ gets original.<ext>, no_guitar.mp3, guitar.mp3, split.json and chords.json.
+# Success: songs/<name>/ gets original.<ext>, no_guitar.mp3, guitar.mp3, split.json, levels.json and chords.json.
 # Failure: the file moves to failed/ with a .log next to it, so the inbox empties and the path unit cannot loop on it.
 # Runs as root (docker); the containers run as GUITAR_USER so every output file is theirs.
 # Env: GUITAR_ROOT, GUITAR_USER, STEMS_STATE, DEMUCS_LOCK, CHORDS_LOCK, CHORDS_SCRIPT.
@@ -62,6 +62,18 @@ pick_guitar_part() {
   awk -v w="$whole" -v g="$guitar" -v o="$other" 'BEGIN { print (g < w - 24 && o > g) ? "other" : "guitar" }'
 }
 
+# write_levels ORIGINAL NO_GUITAR GUITAR: levels.json, each track's mean loudness in dB, so the page can play every
+# track (and the tab) at the same level.
+write_levels() {
+  local o n g
+  o=$(mean_db "$1") && n=$(mean_db "$2") && g=$(mean_db "$3") || return 1
+  if [[ -z $o || -z $n || -z $g ]]; then
+    echo "Could not measure the loudness of the tracks" >&2
+    return 1
+  fi
+  printf '{"original": %s, "no_guitar.mp3": %s, "guitar.mp3": %s}\n' "$o" "$n" "$g"
+}
+
 # Each step ends in `|| return 1`: errexit does not apply inside a function called from `if`.
 split_one() {
   local input=$1 work=$2 dest=$3 ext=$4
@@ -83,13 +95,14 @@ split_one() {
   ffmpeg -nostdin -loglevel error "${rest[@]}" -filter_complex "amix=inputs=5:normalize=0" \
     -c:a libmp3lame -b:a 320k "$work/no_guitar.mp3" || return 1
   printf '{"guitarPart": "%s"}\n' "$part" >"$work/split.json" || return 1
+  write_levels "$work/track.wav" "$work/no_guitar.mp3" "$work/guitar.mp3" >"$work/levels.json" || return 1
   docker run --rm --user "$uid:$gid" --cpus "$(($(nproc) / 2))" -e HOME=/cache -e NUMBA_CACHE_DIR=/cache/numba \
     -v "$STEMS_STATE/venv-chords:/venv:ro" -v "$cache:/cache" -v "$work:/work" -v "$CHORDS_SCRIPT:/chords.py:ro" "$image" \
     /venv/bin/python /chords.py /work/track.wav /work/chords.json \
     || return 1
   install -d -o "$uid" -g "$gid" -m 2775 "$dest" || return 1
   rm -f "$dest"/original.* || return 1
-  mv "$work/no_guitar.mp3" "$work/guitar.mp3" "$work/split.json" "$work/chords.json" "$dest/" || return 1
+  mv "$work/no_guitar.mp3" "$work/guitar.mp3" "$work/split.json" "$work/levels.json" "$work/chords.json" "$dest/" || return 1
   mv "$input" "$dest/original.$ext" || return 1
   chown "$uid:$gid" "$dest"/* || return 1
   chmod 664 "$dest"/* || return 1
