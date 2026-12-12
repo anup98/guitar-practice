@@ -30,6 +30,10 @@
           ${pkgs.shellcheck}/bin/shellcheck --shell=bash ${./stems.sh}
           touch $out
         '';
+        ruff = pkgs.runCommand "guitar-ruff" { } ''
+          ${pkgs.ruff}/bin/ruff check --no-cache ${./.}
+          touch $out
+        '';
       };
     };
 }

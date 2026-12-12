@@ -5,7 +5,7 @@ README.md describes the features, the NixOS module options, how the parts fit to
 ## Rules
 
 - This repo is public and standalone. Keep it a generic guitar app: no names of other services, hosts or paths from the machine that runs it.
-- Check with `nix flake check` (importer, normalizer and shellcheck tests). A new importer site needs a parser, a `SITES` entry and a test page, as README.md says.
+- Check with `nix flake check` (importer, normalizer, shellcheck and ruff). A new importer site needs a parser, a `SITES` entry and a test page, as README.md says.
 - Keep the README in step with what you change: features, file formats and module options are documented there.
 
 ## Gotchas
