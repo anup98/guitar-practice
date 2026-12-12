@@ -1762,7 +1762,7 @@ function ampRow(c) {
   const show = () => {
     const a = c.amp;
     box.replaceChildren(el("span", { class: "label" }, "Amp"),
-      a ? [el("strong", {}, a.drive ? "Drive on" : "Clean"), AMP_KNOBS.map(([k, label]) => el("span", { class: "knob" }, `${label} `, el("b", {}, String(a[k])))), a.note && el("span", { class: "muted" }, a.note)]
+      a ? [el("strong", {}, a.drive ? "Drive on" : "Clean"), ...AMP_KNOBS.map(([k, label]) => el("span", { class: "knob" }, `${label} `, el("b", {}, String(a[k])))), a.note && el("span", { class: "muted" }, a.note)]
         : el("span", { class: "muted" }, "No preset for this song yet."),
       el("button", { onclick: edit }, a ? "Change" : "Set"));
   };
