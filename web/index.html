@@ -49,7 +49,8 @@ input::file-selector-button {
   border-radius: 0.4em; padding: 0.2em 0.8em; margin-right: 0.8em; cursor: pointer;
 }
 [hidden] { display: none !important; }
-main { flex: 1; overflow: auto; }
+/* Size container so the chord rail can be exactly main's height (100cqh). */
+main { flex: 1; overflow: auto; container-type: size; }
 .wrap { padding: 1.2em 2.2em; }
 h1, h2 { margin: 0; line-height: 1.15; }
 h1 { font-size: 2.1em; letter-spacing: -0.01em; }
@@ -98,7 +99,8 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 .song-body { display: flex; min-height: 100%; }
 .sheet { flex: 1; padding: 1.2em 2.2em 4em; font-size: calc(1em * var(--sheet-scale, 1)); }
 .sheet .title { display: none; }
-.rail { width: 14em; flex: none; padding: 1.2em 1em; border-left: 2px solid var(--wood-line); display: grid; grid-template-columns: 1fr 1fr; gap: 0.8em 0.4em; align-content: start; justify-items: center; }
+/* The rail stays in view and scrolls on its own, apart from the followed sheet. */
+.rail { position: sticky; top: 0; align-self: flex-start; max-height: 100cqh; overflow-y: auto; overscroll-behavior: contain; width: 14em; flex: none; padding: 1.2em 1em; border-left: 2px solid var(--wood-line); display: grid; grid-template-columns: 1fr 1fr; gap: 0.8em 0.4em; align-content: start; justify-items: center; }
 .rail figure { margin: 0; text-align: center; }
 .rail svg { width: 5.6em; height: auto; display: block; }
 .rail figcaption { color: var(--pearl); font-weight: 700; }
@@ -139,8 +141,10 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 .at-highlight * { fill: #b5482f; stroke: #b5482f; }
 
 /* Transport */
-#transport { border-top: 2px solid var(--wood-line); background: var(--wood-raised); padding: 0.6em 2.2em 0.8em; display: grid; gap: 0.5em; }
-.timeline { position: relative; height: 2em; display: flex; align-items: center; gap: 0.8em; }
+/* Smaller than the page text so the sheet keeps most of the screen. */
+#transport { border-top: 2px solid var(--wood-line); background: var(--wood-raised); padding: 0.35em 2.2em 0.45em; display: grid; gap: 0.35em; font-size: 0.8em; }
+#transport button, #transport select { padding: 0.15em 0.6em; }
+.timeline { position: relative; height: 1.8em; display: flex; align-items: center; gap: 0.8em; }
 .timeline .time { font-variant-numeric: tabular-nums; min-width: 3.2em; }
 .track { position: relative; flex: 1; height: 100%; }
 .track input { width: 100%; height: 100%; margin: 0; accent-color: var(--pearl); }
@@ -161,7 +165,7 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 @media (max-width: 700px) {
   .wrap, .sheet, .song-head, #transport, #status { padding-left: 16px; padding-right: 16px; }
   .song-body { flex-direction: column; }
-  .rail { width: auto; grid-template-columns: repeat(auto-fill, minmax(5.6em, 1fr)); border-left: 0; border-top: 2px solid var(--wood-line); }
+  .rail { position: static; max-height: none; width: auto; grid-template-columns: repeat(auto-fill, minmax(5.6em, 1fr)); border-left: 0; border-top: 2px solid var(--wood-line); }
   kbd { display: none; }
   .tab-paper { margin: 1em 16px; }
 }
@@ -184,10 +188,10 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
     <div class="group"><button id="slower" aria-label="Slower">−</button><span class="val" id="speed">100%</span><button id="faster" aria-label="Faster">+</button><span class="muted">speed</span><kbd>, .</kbd></div>
     <div class="group"><button id="setA">Loop start<kbd>[</kbd></button><button id="setB">Loop end<kbd>]</kbd></button><button id="loop" aria-pressed="false">Loop<kbd>L</kbd></button><button id="trainer" aria-pressed="false" title="Each pass of the loop plays 5% faster, up to full speed">Speed up<kbd>U</kbd></button></div>
     <div class="group"><button id="metro" aria-pressed="false">Metronome<kbd>M</kbd></button><button id="bpmDown" aria-label="Slower beat">−</button><span class="val" id="bpm">80</span><button id="bpmUp" aria-label="Faster beat">+</button><span class="beat" id="beat"></span><button id="countin" aria-pressed="false" title="Four clicks at the metronome tempo before playing and before each loop restart">Count-in<kbd>I</kbd></button></div>
-  </div>
-  <div class="row" id="bookmarkRow" hidden>
-    <button id="addBookmark">Bookmark<kbd>B</kbd></button>
-    <div class="bookmarks" id="bookmarks"></div>
+    <div class="group" id="bookmarkRow" hidden>
+      <button id="addBookmark">Bookmark<kbd>B</kbd></button>
+      <div class="bookmarks" id="bookmarks"></div>
+    </div>
   </div>
 </footer>
 
@@ -786,8 +790,10 @@ function resumeFollow() {
   Object.assign(f, { held: false, shown: -2 });
   if ($("resumeFollow")) $("resumeFollow").hidden = true;
 }
-main.addEventListener("wheel", holdFollow, { passive: true });
-main.addEventListener("touchmove", holdFollow, { passive: true });
+// Scrolling the chord rail moves only the rail, so it leaves Follow alone.
+const holdFollowUnlessRail = (e) => { if (!e.target.closest(".rail")) holdFollow(); };
+main.addEventListener("wheel", holdFollowUnlessRail, { passive: true });
+main.addEventListener("touchmove", holdFollowUnlessRail, { passive: true });
 // Dragging main's scrollbar (a press past its content width) or middle-click autoscroll; neither sends wheel events.
 main.addEventListener("pointerdown", (e) => { if (e.button === 1 || (e.target === main && e.offsetX >= main.clientWidth)) holdFollow(); });
 
