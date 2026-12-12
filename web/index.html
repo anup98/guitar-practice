@@ -187,7 +187,7 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 .chord-sheet .comment { color: var(--brass); font-weight: 700; margin: 0.5em 0 0.2em; }
 .chord-sheet h2 { font-size: 1em; color: var(--bone-dim); font-weight: 400; margin-bottom: 1em; }
 .chord-sheet .paragraph.chorus { border-left: 4px solid var(--brass); padding-left: 0.9em; }
-/* Following the track: the line being played gets a brass inlay; click a line to pin it to the current moment. */
+/* Following the track: the line being played gets a brass inlay; click a chord to jump the track to it. */
 .chord-sheet.following .row { cursor: pointer; border-radius: 4px; }
 .chord-sheet .row.playing { background: var(--wood-raised); box-shadow: inset 4px 0 0 var(--brass); }
 .chord-sheet .chord.playing { color: var(--brass); }
@@ -940,10 +940,15 @@ function setupFollow(holder) {
   c.follow = { els, auto, lines, times: [], shown: -2 };
   refreshFollow();
   holder.querySelector(".chord-sheet").classList.add("following");
+  // A click jumps the track to that chord: the one clicked, or the one sounding over the word clicked.
   holder.addEventListener("click", (ev) => {
-    const row = ev.target.closest(".row");
-    const i = row ? els.findIndex((e) => e.closest(".row") === row) : -1;
-    if (i >= 0 && player.kind === "audio") tapSheet(i, audio.currentTime);
+    if (!ev.target.closest(".row")) return;
+    if (player.kind !== "audio") { showStatus("Pick Full song, Band or Guitar only below, then click a chord to jump there."); return; }
+    const spot = ev.target.closest(".column") || ev.target;
+    let i = 0;
+    els.forEach((e, k) => { if (spot.contains(e) || e.compareDocumentPosition(spot) & Node.DOCUMENT_POSITION_FOLLOWING) i = k; });
+    audio.currentTime = current.follow.times[i] + 0.01;
+    resumeFollow();
   });
 }
 
@@ -1580,7 +1585,7 @@ function renderSong() {
       sheet.append(el("div", { class: "nowchord", "aria-live": "polite" },
         el("span", { class: "now", id: "nowChord" }, "–"),
         el("span", { class: "next muted", id: "nextChord" }, "Press Play: the sheet follows the song"),
-        c.sheetText && el("span", { class: "hint" }, "Line off? Press", el("kbd", {}, "S"), " as the next line starts, or click it."),
+        c.sheetText && el("span", { class: "hint" }, "Line off? Press", el("kbd", {}, "S"), " as the next line starts. Click a chord to jump to it."),
         el("button", { id: "clearTaps", hidden: !Object.keys(c.sync.taps).length, onclick: clearTaps }, "Clear taps"),
         el("button", { id: "resumeFollow", class: "primary", hidden: true, onclick: resumeFollow, title: "You scrolled, so the sheet stopped moving. This brings it back to the line being played." }, "Follow", el("kbd", {}, "F"))));
     }
