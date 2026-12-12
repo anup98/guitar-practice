@@ -151,6 +151,15 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 .learn-card[aria-pressed="true"] .tick { border: 2px solid var(--pearl); background: var(--pearl); color: var(--ink); font-weight: 700; }
 .how-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16em, 1fr)); gap: 1em; margin-top: 0.8em; }
 .how ul { margin: 0; padding-left: 1.1em; display: grid; gap: 0.35em; }
+.tier { font-size: 0.62em; font-weight: 700; border-radius: 1em; padding: 0.05em 0.7em; border: 2px solid currentColor; }
+.tier.easy { color: var(--pearl); }
+.tier.medium { color: var(--brass); }
+.tier.hard { color: var(--alert); }
+.rank { margin: 0.8em 0 0; padding-left: 2em; max-width: 62em; }
+.rank li::marker { color: var(--bone-dim); font-weight: 700; }
+.rank button { width: 100%; text-align: left; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3em 0.8em; background: none; border-width: 0 0 2px; border-radius: 0; padding: 0.5em 0.2em; }
+.rank-name { font-size: 1.1em; }
+.rank-why { flex-basis: 100%; font-size: 0.8em; }
 .drill-pair { display: flex; flex-wrap: wrap; gap: 2.5em; align-items: center; margin: 1.5em 0; }
 .drill-chord { display: grid; gap: 0.6em; justify-items: center; }
 .drill-chord svg { width: 10em; height: auto; display: block; }
@@ -1197,6 +1206,8 @@ let current = null; // { name, files, sheetText, transpose, scale, view }
 let inlineShapes = localStorage.getItem("inlineShapes") === "1";
 // Home list shows only favorites. Per browser too.
 let favoritesOnly = localStorage.getItem("favoritesOnly") === "1";
+// Home list ranked easiest to hardest instead of A to Z. Per browser too.
+let easiestFirst = localStorage.getItem("easiestFirst") === "1";
 
 // What a song folder holds, for the badges: [key, badge, what it means].
 const HAVE = [
@@ -1207,11 +1218,48 @@ const HAVE = [
   ["lyrics", "Lyrics", "synced lyrics, so the sheet scrolls with the singing"],
   ["riffs", "Riffs", "marked riffs to loop"],
 ];
+// How hard a chord shape is, from its fingering: one point per finger, one per fret of stretch between the lowest and
+// highest pressed fret, three for a barre, one for playing up the neck. Em scores 2, C 5, F 9. null without a shape.
+function chordDifficulty(name) {
+  const pos = fingering(name);
+  if (!pos) return null;
+  const pressed = pos.frets.filter((f) => f > 0);
+  const fingers = new Set((pos.fingers || []).filter((f) => f > 0)).size || pressed.length;
+  const span = pressed.length ? Math.max(...pressed) - Math.min(...pressed) : 0;
+  return fingers + span + 3 * (pos.barres || []).length + (pos.baseFret > 1 ? 1 : 0);
+}
+const CHORD_TIERS = [[4, "Easy"], [7, "Medium"], [Infinity, "Hard"]];
+// Set on 15 songs: open chords only came to 8-10, a song with a barre chord 13 or more.
+const SONG_TIERS = [[10, "Easy"], [13, "Medium"], [Infinity, "Hard"]];
+const tierOf = (score, tiers) => tiers.find(([max]) => score <= max)[1];
+
+// How hard a song is to play through: its hardest chord, plus half a point per chord to know, plus a point for every
+// 10 chord changes a minute in the recording. null when it has no chords with a shape.
+function songDifficulty(chords, pace) {
+  const scored = chords.map((c) => [c, chordDifficulty(c)]).filter(([, d]) => d !== null);
+  if (!scored.length) return null;
+  const hardest = scored.reduce((a, b) => (b[1] > a[1] ? b : a));
+  const score = hardest[1] + 0.5 * scored.length + (pace || 0) / 10;
+  return { score, tier: tierOf(score, SONG_TIERS), hardest: hardest[0], count: scored.length, pace };
+}
+
 async function songContents(name) {
   const files = (await listDir(`songs/${enc(name)}/`)).filter((f) => f.type === "file");
   const has = (n) => files.some((f) => f.name === n);
   const lrc = files.find((f) => f.name === "lyrics.lrc");
+  // The chords as the sheet writes them (capo shapes are what you play), else the ones detected in the recording.
+  const detected = has("chords.json") ? simplifyChanges(JSON.parse(await getText(`songs/${enc(name)}/chords.json`))) : [];
+  let chords = [];
+  if (has("sheet.cho")) {
+    const song = new ChordSheetJS.ChordProParser().parse(await getText(`songs/${enc(name)}/sheet.cho`));
+    for (const line of song.lines) for (const item of line.items) if (item.chords) chords.push(item.chords);
+  }
+  if (!chords.some(fingering)) chords = detected.filter((d) => d.chord !== "N").map((d) => d.chord);
+  chords = [...new Set(chords)].filter(fingering);
+  const pace = detected.length > 1 ? (detected.length - 1) / (detected.at(-1).t / 60) : 0;
   return {
+    playChords: chords,
+    difficulty: songDifficulty(chords, pace),
     song: files.some((f) => f.name.startsWith("original.")),
     split: has("no_guitar.mp3") && has("guitar.mp3"),
     chords: has("sheet.cho"),
@@ -1257,14 +1305,23 @@ async function showHome() {
     filterBtn.setAttribute("aria-pressed", String(favoritesOnly));
     drawList(document.activeElement.closest(".songs li")?.firstChild.dataset.name, false);
   } }, "Favorites only", el("kbd", {}, "F"));
+  const sortBtn = el("button", { id: "easiestFirst", "aria-pressed": String(easiestFirst), title: "Rank songs from easiest to hardest to play", onclick: () => {
+    easiestFirst = !easiestFirst;
+    localStorage.setItem("easiestFirst", easiestFirst ? "1" : "0");
+    sortBtn.setAttribute("aria-pressed", String(easiestFirst));
+    drawList(document.activeElement.closest(".songs li")?.firstChild.dataset.name, false);
+  } }, "Easiest first", el("kbd", {}, "R"));
+  // Songs without chords to score go last when ranking.
+  const score = (n) => contents.get(n).difficulty?.score ?? Infinity;
   // Redrawn in place when a star or the filter is toggled, so the list re-sorts without reloading; focus stays on that song.
   const drawList = (focusName, focusStar) => {
-    const sorted = [...names].filter((n) => !favoritesOnly || isFav(n)).sort((a, b) => isFav(b) - isFav(a) || a.localeCompare(b));
+    const sorted = [...names].filter((n) => !favoritesOnly || isFav(n)).sort((a, b) => isFav(b) - isFav(a) || (easiestFirst && score(a) - score(b)) || a.localeCompare(b));
     noFavorites.hidden = sorted.length > 0 || names.size === 0;
     list.replaceChildren(...sorted.map((n) => el("li", {},
       el("button", { class: "song", "data-name": n, onclick: () => (location.hash = `#/song/${enc(n)}`) },
         el("span", { class: "song-name" },
           el("span", {}, n),
+          contents.get(n).difficulty && tierTag(contents.get(n).difficulty.tier, songWhy(contents.get(n).difficulty)),
           practice.songs[n] >= 60 && el("span", { class: "muted" }, minutes(practice.songs[n])),
           state.busy.has(n) && el("span", { class: "tag busy" }, "splitting guitar out"),
           state.bad.has(n) && el("span", { class: "tag bad" }, "split failed")),
@@ -1282,7 +1339,7 @@ async function showHome() {
       el("button", { onclick: () => (location.hash = "#/learn") }, "Learn chords", el("kbd", {}, "L")),
       el("button", { class: "primary", onclick: () => (location.hash = "#/add") }, "Add a song", el("kbd", {}, "A"))),
     el("div", { class: "home-top" }, resume, summary),
-    el("div", { class: "home-head" }, el("h2", {}, "Songs"), names.size > 0 && filterBtn),
+    el("div", { class: "home-head" }, el("h2", {}, "Songs"), names.size > 0 && [filterBtn, sortBtn]),
     names.size > 0 && el("p", { class: "legend muted" }, HAVE.map(([, label, what]) => `${label}: ${what}`).join(" · ")),
     names.size ? [list, noFavorites] : el("p", { class: "empty muted" }, "No songs yet. Add one: paste its chords, add a backing track, a Guitar Pro tab, or all three."),
   ));
@@ -1730,19 +1787,18 @@ const LIBRARY = [
 ];
 
 // Chord names in every song's sheet, as written (no key change): {chord: [song names]}.
+// The chords each song needs ({chord: [song names]}), and every song's contents.
 async function chordsInSongs() {
-  const songs = (await listDir("songs/")).filter((s) => s.type === "directory").map((s) => s.name);
+  const names = (await listDir("songs/")).filter((s) => s.type === "directory").map((s) => s.name);
+  const songs = new Map(await Promise.all(names.map(async (n) => [n, await songContents(n)])));
   const uses = {};
-  await Promise.all(songs.map(async (n) => {
-    const files = await listDir(`songs/${enc(n)}/`);
-    if (!files.some((f) => f.name === "sheet.cho")) return;
-    const song = new ChordSheetJS.ChordProParser().parse(await getText(`songs/${enc(n)}/sheet.cho`));
-    const seen = new Set();
-    for (const line of song.lines) for (const item of line.items) if (item.chords && fingering(item.chords)) seen.add(item.chords);
-    for (const c of seen) (uses[c] = uses[c] || []).push(n);
-  }));
-  return uses;
+  for (const [n, s] of songs) for (const c of s.playChords) (uses[c] = uses[c] || []).push(n);
+  return { uses, songs };
 }
+
+// "Easy" etc. as a small coloured tag.
+const tierTag = (tier, title) => el("span", { class: `tier ${tier.toLowerCase()}`, title }, tier);
+const songWhy = (d) => `Hardest chord ${d.hardest} · ${d.count} chords${d.pace ? ` · ${Math.round(d.pace)} changes a minute` : ""}`;
 
 function toggleLearned(name) {
   practice.learned = practice.learned.includes(name) ? practice.learned.filter((c) => c !== name) : [...practice.learned, name];
@@ -1760,19 +1816,29 @@ function learnCard(name, note) {
 }
 
 let learnUses = {};
+// Chords in your songs: easiest first, or the most used first. Per browser.
+let learnByUse = localStorage.getItem("learnByUse") === "1";
+const byEase = (a, b) => chordDifficulty(a) - chordDifficulty(b) || a.localeCompare(b);
+const chordNote = (c, more) => [tierOf(chordDifficulty(c), CHORD_TIERS), more].filter(Boolean).join(" · ");
+
 function updateLearnSummary() {
   const box = $("learnSummary");
   if (!box) return;
-  const ranked = Object.entries(learnUses).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+  const ranked = Object.entries(learnUses).sort((a, b) => b[1].length - a[1].length || byEase(a[0], b[0]));
   const known = ranked.filter(([c]) => practice.learned.includes(c)).length;
   const next = ranked.find(([c]) => !practice.learned.includes(c));
-  // A song is ready when every chord on its sheet is ticked.
+  // A song is ready when every chord it needs is ticked.
   const songs = [...new Set(ranked.flatMap(([, s]) => s))];
   const ready = songs.filter((song) => ranked.every(([c, s]) => !s.includes(song) || practice.learned.includes(c)));
   box.replaceChildren(
     el("strong", {}, `You know ${known} of the ${ranked.length} chords in your songs.`),
     songs.length > 0 && el("span", {}, ` Songs you know every chord of: ${ready.length ? ready.sort().join(", ") : "none yet"}.`),
     next && el("span", {}, ` Learn ${next[0]} next: it's in ${next[1].length} ${next[1].length === 1 ? "song" : "songs"}.`));
+}
+
+function songChordsGrid() {
+  const entries = Object.entries(learnUses).sort(learnByUse ? (a, b) => b[1].length - a[1].length || byEase(a[0], b[0]) : (a, b) => byEase(a[0], b[0]));
+  return el("div", { class: "learn-grid", id: "songChords" }, entries.map(([c, songs]) => learnCard(c, chordNote(c, `${songs.length} ${songs.length === 1 ? "song" : "songs"}`))));
 }
 
 async function showLearn() {
@@ -1782,22 +1848,38 @@ async function showLearn() {
   selectSource("");
   $("transport").hidden = true;
   main.replaceChildren(el("div", { class: "wrap muted" }, "Loading chords…"));
-  learnUses = await chordsInSongs();
-  const ranked = Object.entries(learnUses).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+  const { uses, songs } = await chordsInSongs();
+  learnUses = uses;
+  const sortBtns = el("div", { class: "seg", role: "group", "aria-label": "Order" },
+    [[false, "Easiest first"], [true, "Most used first"]].map(([use, label]) => el("button", { "aria-pressed": String(learnByUse === use), onclick: () => {
+      learnByUse = use;
+      localStorage.setItem("learnByUse", use ? "1" : "0");
+      for (const b of sortBtns.children) b.setAttribute("aria-pressed", String(b === sortBtns.children[use ? 1 : 0]));
+      $("songChords").replaceWith(songChordsGrid());
+    } }, label)));
+  const rankedSongs = [...songs].filter(([, s]) => s.difficulty).sort((a, b) => a[1].difficulty.score - b[1].difficulty.score);
   main.replaceChildren(el("div", { class: "wrap learn" },
     el("div", { class: "home-head" }, el("h1", {}, "Learn chords"), el("span", { class: "spacer" }),
       el("button", { class: "primary", onclick: () => (location.hash = "#/drill") }, "One-minute changes", el("kbd", {}, "D")),
       el("button", { onclick: () => (location.hash = "") }, "Songs", el("kbd", {}, "Esc"))),
     el("p", { class: "card", id: "learnSummary" }),
     el("section", {},
-      el("h2", {}, "Chords in your songs"),
-      el("p", { class: "muted" }, "Most used first. Tick each one when you can play it cleanly; the summary above tells you what to learn next."),
-      ranked.length
-        ? el("div", { class: "learn-grid" }, ranked.map(([c, songs]) => learnCard(c, `${songs.length} ${songs.length === 1 ? "song" : "songs"}`)))
+      el("div", { class: "home-head" }, el("h2", {}, "Chords in your songs"), Object.keys(uses).length > 0 && sortBtns),
+      el("p", { class: "muted" }, "Tick each one when you can play it cleanly. Easy, Medium and Hard come from the shape: fingers used, the stretch across frets, and barres."),
+      Object.keys(uses).length
+        ? songChordsGrid()
         : el("p", { class: "muted" }, "No chord sheets yet. Add a song with chords and its chords show up here.")),
+    rankedSongs.length > 0 && el("section", {},
+      el("h2", {}, "Your songs, easiest to hardest"),
+      el("p", { class: "muted" }, "Ranked by the hardest chord, how many chords there are to know, and how fast they change in the recording."),
+      el("ol", { class: "rank" }, rankedSongs.map(([n, s]) => el("li", {},
+        el("button", { onclick: () => (location.hash = `#/song/${enc(n)}`) },
+          el("span", { class: "rank-name" }, n), tierTag(s.difficulty.tier, ""),
+          s.playChords.every((c) => practice.learned.includes(c)) && el("span", { class: "tag" }, "✓ you know every chord"),
+          el("span", { class: "muted rank-why" }, songWhy(s.difficulty))))))),
     LIBRARY.map(([title, about, chords]) => el("section", {},
       el("h2", {}, title), el("p", { class: "muted" }, about),
-      el("div", { class: "learn-grid" }, chords.map((c) => learnCard(c))))),
+      el("div", { class: "learn-grid" }, [...chords].sort(byEase).map((c) => learnCard(c, chordNote(c)))))),
     el("section", { class: "how" },
       el("h2", {}, "How to read them"),
       el("div", { class: "how-grid" },
@@ -1930,6 +2012,7 @@ document.addEventListener("keydown", (e) => {
       if (n) { n.focus(); e.preventDefault(); }
     }
     if (k === "f") { $("favoritesOnly")?.click(); e.preventDefault(); }
+    if (k === "r") { ($("easiestFirst") || main.querySelector(".learn .seg button[aria-pressed=false]"))?.click(); e.preventDefault(); }
     // V favorites the highlighted song, as on its own page.
     if (k === "v") { document.activeElement.closest(".songs li")?.querySelector(".star").click(); e.preventDefault(); }
     return;
