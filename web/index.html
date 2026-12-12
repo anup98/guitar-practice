@@ -1171,7 +1171,7 @@ async function showSong(name) {
   current = {
     name, sheetFile, tabFile: tabFile && tabFile.name,
     sheetText: sheetFile ? await getText(`songs/${enc(name)}/${sheetFile}`) : "",
-    transpose: prev ? prev.transpose : 0, scale: prev ? prev.scale : 1,
+    transpose: prev ? prev.transpose : 0, scale: prev ? prev.scale : 1, tabTrack: prev ? prev.tabTrack : 0,
     view: prev ? prev.view : sheetFile || !tabFile ? "chords" : "tab",
     busy: state.busy.has(name), bad: state.bad.get(name),
     // [{t, chord}] from the splitter's chord detection; "N" = no chord.
@@ -1232,7 +1232,8 @@ function renderSong() {
   ];
   let body;
   if (c.view === "tab" && c.tabFile) {
-    body = el("div", {}, notes, el("div", { class: "tab-paper", id: "tabhost" }));
+    const track = el("select", { id: "tabtrack", "aria-label": "Tab track" });
+    body = el("div", {}, notes, el("label", { id: "tabtrackrow", class: "row", hidden: true }, "Track ", track), el("div", { class: "tab-paper", id: "tabhost" }));
   } else {
     const sheet = el("div", { class: "sheet", style: `--sheet-scale:${c.scale}` }, notes);
     const rail = el("aside", { class: "rail", "aria-label": "Chord shapes" });
@@ -1336,6 +1337,20 @@ function mountTab() {
   api.playbackSpeed = player.rate;
   api.countInVolume = player.countIn ? 1 : 0;
   api.error.on((e) => showStatus(`Couldn't show the tab: ${e.message}`, true));
+  // A band file holds several parts (rhythm, solo, bass); alphaTab draws only the first unless told otherwise.
+  const pick = $("tabtrack");
+  api.scoreLoaded.on((score) => {
+    pick.replaceChildren(...score.tracks.map((t, i) => el("option", { value: i }, t.name.trim() || `Track ${i + 1}`)));
+    current.tabTrack = Math.min(current.tabTrack, score.tracks.length - 1);
+    pick.value = current.tabTrack;
+    $("tabtrackrow").hidden = score.tracks.length < 2;
+    if (current.tabTrack) api.renderTracks([score.tracks[current.tabTrack]]);
+  });
+  pick.addEventListener("change", () => {
+    current.tabTrack = Number(pick.value);
+    api.renderTracks([api.score.tracks[current.tabTrack]]);
+    pick.blur();
+  });
   api.playerStateChanged.on((e) => { player.tabPlaying = e.state === 1; syncPlayButton(); });
   api.playerPositionChanged.on((e) => {
     player.tabDuration = e.endTime;
