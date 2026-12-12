@@ -1337,6 +1337,12 @@ function pickTab(files, meta) {
   const listed = (meta.tabs || []).map((t) => t.file).find((f) => files.includes(f));
   return listed || files[0] || null;
 }
+// How the Version list shows sheets: your own, then chord versions best first, then tab versions best first.
+function sheetOrder(files, meta) {
+  const rank = (f) => (f === "sheet.cho" ? 0 : sheetMeta(meta, f)?.type === "Chords" ? 1 : 2);
+  const score = (f) => (sheetMeta(meta, f) ? ratingScore(sheetMeta(meta, f)) : 0);
+  return [...files].sort((a, b) => rank(a) - rank(b) || score(b) - score(a));
+}
 function sheetLabel(file, meta) {
   if (file === "detected") return "Detected from the recording (rough)";
   if (file === "sheet.cho") return "Your sheet";
@@ -1657,7 +1663,7 @@ function renderSong() {
     practice.songs[c.name] >= 60 && el("span", { class: "muted", title: "Time practiced on this song" }, minutes(practice.songs[c.name])),
     el("span", { class: "spacer" }),
     c.tabFile && el("div", { class: "seg", role: "group", "aria-label": "Show" }, viewBtn("chords", "Chords", "C"), viewBtn("tab", "Tab", "T")),
-    c.view === "chords" && versionPicker("sheet", [...c.sheetFiles, ...(c.detected ? ["detected"] : [])], c.sheetFile || (c.showDetected ? "detected" : ""), (f) => sheetLabel(f, c.versions)),
+    c.view === "chords" && versionPicker("sheet", [...sheetOrder(c.sheetFiles, c.versions), ...(c.detected ? ["detected"] : [])], c.sheetFile || (c.showDetected ? "detected" : ""), (f) => sheetLabel(f, c.versions)),
     c.view === "tab" && c.tabFiles.length > 1 && versionPicker("tab", c.tabFiles, c.tabFile, (f) => tabLabel(f, c.versions)),
     c.view === "chords" && c.sheetText && [
       el("div", { class: "group" }, el("span", { class: "label" }, "Key"), el("button", { onclick: () => transpose(-1), "aria-label": "Key down" }, "−"), el("span", { class: "val" }, c.transpose > 0 ? `+${c.transpose}` : String(c.transpose)), el("button", { onclick: () => transpose(1), "aria-label": "Key up" }, "+")),
