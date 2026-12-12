@@ -1311,7 +1311,7 @@ async function showSong(name) {
   current = {
     name, sheetFile, tabFile: tabFile && tabFile.name,
     sheetText: sheetFile ? await getText(`songs/${enc(name)}/${sheetFile}`) : "",
-    transpose: prev ? prev.transpose : 0, scale: prev ? prev.scale : 1, tabTrack: prev ? prev.tabTrack : 0,
+    transpose: prev ? prev.transpose : 0, scale: prev ? prev.scale : 1, tabTrack: prev ? prev.tabTrack : null,
     view: prev ? prev.view : sheetFile || !tabFile ? "chords" : "tab",
     busy: state.busy.has(name), bad: state.bad.get(name),
     // [{t, chord}] from the splitter's chord detection; "N" = no chord.
@@ -1522,6 +1522,8 @@ function mountTab() {
   const pick = $("tabtrack");
   api.scoreLoaded.on((score) => {
     pick.replaceChildren(...score.tracks.map((t, i) => el("option", { value: i }, t.name.trim() || `Track ${i + 1}`)));
+    // Until a part is picked: the first guitar (General MIDI programs 24-31), since band files often list vocals first.
+    if (current.tabTrack === null) current.tabTrack = Math.max(0, score.tracks.findIndex((t) => !t.isPercussion && t.playbackInfo.program >= 24 && t.playbackInfo.program <= 31));
     current.tabTrack = Math.min(current.tabTrack, score.tracks.length - 1);
     pick.value = current.tabTrack;
     $("tabtrackrow").hidden = score.tracks.length < 2;
