@@ -1489,11 +1489,11 @@ function pickAndUpload(kind) {
 // The tab on screen plays one of two ways. With "Tab playback" its own synth plays it (player.tabApi). With a backing
 // track the recording plays and the tab's cursor follows it (tabFollow): alphaTab in external-media mode, told the
 // track's time every tick, with every bar pinned to where it is played (alignTab, then the taps in tabsync.json).
-let tabFollow = null; // { api, timeline, auto, times }
+let tabFollow = null; // { api, timeline, auto, times, listeners }
 
 function destroyTab() {
   if (player.tabApi) { player.tabApi.destroy(); player.tabApi = null; }
-  if (tabFollow) { tabFollow.api.destroy(); tabFollow = null; }
+  if (tabFollow) { tabFollow.listeners.abort(); tabFollow.api.destroy(); tabFollow = null; }
 }
 
 function mountTab() {
@@ -1547,8 +1547,13 @@ function mountTab() {
 // The recording drives: play, pause, speed and loops stay on the audio element; alphaTab only asks for seeks (a click
 // on a note) and is told the time by the player's tick.
 function followTrack(api) {
-  const f = { api, timeline: null, auto: null, times: null };
+  const f = { api, timeline: null, auto: null, times: null, listeners: new AbortController() };
   tabFollow = f;
+  // alphaTab only moves its cursor smoothly and scrolls the tab while it thinks it is playing.
+  audio.addEventListener("play", () => api.play(), { signal: f.listeners.signal });
+  audio.addEventListener("pause", () => api.pause(), { signal: f.listeners.signal });
+  // The player replaces the sync points when it loads the song, which can be after they were set below.
+  api.player.midiLoaded.on(() => { if (tabFollow === f && f.times) applyTabTimes(); });
   api.player.output.handler = {
     get backingTrackDuration() { return (audio.duration || 0) * 1000; },
     get playbackRate() { return audio.playbackRate; },
