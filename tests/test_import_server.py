@@ -77,6 +77,35 @@ class ImportTest(unittest.TestCase):
                 s.import_url(url, fetch=must_not_fetch)
 
 
+class VersionsTest(unittest.TestCase):
+    def test_text_versions_only(self):
+        results = [
+            {"type": "Chords", "artist_name": "The Examples", "song_name": "Corner Lights", "part": "", "version": 1,
+             "rating": 4.861, "votes": 120, "tab_url": "https://tabs.ultimate-guitar.com/tab/the-examples/corner-lights-chords-1"},
+            {"type": "Tabs", "artist_name": "The Examples", "song_name": "Corner Lights", "part": "intro", "version": 2,
+             "rating": 4.5, "votes": 3, "tab_url": "https://tabs.ultimate-guitar.com/tab/the-examples/corner-lights-tabs-2"},
+            {"type": "Pro", "artist_name": "The Examples", "song_name": "Corner Lights", "version": 1,
+             "tab_url": "https://tabs.ultimate-guitar.com/tab/the-examples/corner-lights-guitar-pro-3"},
+            {"type": "Chords", "artist_name": "Elsewhere", "song_name": "Corner Lights", "version": 1,
+             "tab_url": "https://example.com/corner-lights"},
+        ]
+        data = {"store": {"page": {"data": {"results": results}}}}
+        asked = []
+
+        def fetch(url):
+            asked.append(url)
+            return f'<div class="js-store" data-content="{html.escape(json.dumps(data))}"></div>'
+
+        r = s.versions("Corner Lights", fetch=fetch)
+        self.assertEqual([(v["type"], v["part"], v["version"], v["rating"], v["votes"]) for v in r],
+                         [("Chords", "", 1, 4.86, 120), ("Tabs", "intro", 2, 4.5, 3)])
+        self.assertEqual(asked, ["https://www.ultimate-guitar.com/search.php?search_type=title&value=Corner+Lights"])
+
+    def test_needs_a_title(self):
+        with self.assertRaises(s.ImportFailed):
+            s.versions("  ", fetch=fetched(""))
+
+
 class LyricsTest(unittest.TestCase):
     def test_only_synced_lyrics_of_the_same_length(self):
         asked = []

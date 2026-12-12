@@ -7,6 +7,9 @@ fixed list keeps the server from being used to reach arbitrary or internal addre
 GET /music-search?q=<words> answers [{"path", "title", "artist", "album"}]: audio files in the music library whose
 path contains every word. path is relative to the library, which nginx serves read-only at /music/.
 
+GET /versions?q=<title> answers [{"type", "artist", "song", "part", "version", "rating", "votes", "url"}]: the chord
+and tab versions Ultimate Guitar lists for that title; each url can then go to /import.
+
 GET /lyrics?title=<song>&duration=<seconds> answers [{"artist", "album", "duration", "lrc"}]: synced lyrics from
 LRCLIB (lrclib.net, free, no key) for recordings within 3 s of that length. The page picks the one that matches its
 sheet and uses the line times to follow along. Only the title is sent to LRCLIB.
@@ -111,6 +114,36 @@ def fetch_page(url: str) -> str:
     return body.decode("utf-8", errors="replace")
 
 
+UG_SEARCH = "https://www.ultimate-guitar.com/search.php?"
+UG_TEXT_TYPES = {"Chords", "Tabs"}
+
+
+def versions(title: str, fetch=None) -> list[dict]:
+    """Ultimate Guitar's text chord and tab versions of songs with this title, every artist: the page picks the
+    artist. Pro and Official versions are left out: their files need a signed-in account."""
+    if not title.strip():
+        raise ImportFailed("Need the song's title to look for versions.")
+    page = (fetch or fetch_page)(UG_SEARCH + urllib.parse.urlencode({"search_type": "title", "value": title}))
+    m = re.search(r'class="js-store" data-content="([^"]*)"', page)
+    if not m:
+        raise ImportFailed("Ultimate Guitar changed its search page: no results found.")
+    results = json.loads(html.unescape(m.group(1)))["store"]["page"]["data"].get("results") or []
+    return [
+        {
+            "type": r["type"],
+            "artist": r.get("artist_name", ""),
+            "song": r.get("song_name", ""),
+            "part": r.get("part") or "",
+            "version": r.get("version") or 1,
+            "rating": round(r.get("rating") or 0, 2),
+            "votes": r.get("votes") or 0,
+            "url": r["tab_url"],
+        }
+        for r in results
+        if r.get("type") in UG_TEXT_TYPES and urllib.parse.urlsplit(r.get("tab_url", "")).hostname in SITES
+    ]
+
+
 LRCLIB_SEARCH = "https://lrclib.net/api/search?"
 DURATION_SLACK_S = 3
 
@@ -191,6 +224,15 @@ class Handler(BaseHTTPRequestHandler):
         query = urllib.parse.parse_qs(parts.query)
         if parts.path == "/music-search" and MUSIC is not None:
             self.send_json(200, search(MUSIC.get(), query.get("q", [""])[0]))
+            return
+        if parts.path == "/versions":
+            try:
+                self.send_json(200, versions(query.get("q", [""])[0]))
+            except ImportFailed as e:
+                self.send_json(400, {"error": str(e)})
+            except Exception as e:  # noqa: BLE001 - logged and shown; the song keeps the versions it has
+                self.log_error("versions search failed: %r", e)
+                self.send_json(502, {"error": f"Couldn't search for versions ({type(e).__name__})."})
             return
         if parts.path == "/lyrics":
             try:

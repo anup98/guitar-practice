@@ -102,6 +102,10 @@ in
             proxyPass = "http://127.0.0.1:${toString cfg.importPort}";
             extraConfig = "proxy_read_timeout 30s;";
           };
+          "= /versions" = {
+            proxyPass = "http://127.0.0.1:${toString cfg.importPort}";
+            extraConfig = "proxy_read_timeout 30s;";
+          };
         } // lib.optionalAttrs (cfg.musicDir != null) {
           "= /music-search".proxyPass = "http://127.0.0.1:${toString cfg.importPort}";
           "/music/" = {

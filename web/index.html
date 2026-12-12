@@ -653,7 +653,7 @@ function showDetectedChord(changes, t) {
   $("nowChord").textContent = now === "N" ? "–" : now;
   $("nextChord").textContent = next ? `then ${next.chord}` : "";
   // A followed sheet shows its own chord there instead: the sheet may be in capo shapes, the recording sounds a key higher.
-  if (!(current.follow && current.view === "chords")) showRailChord(now === "N" ? null : now, next && next.chord);
+  if (current.showDetected && !(current.follow && current.view === "chords")) showRailChord(now === "N" ? null : now, next && next.chord);
 }
 
 // The big shape at the top of the rail, and the rail's own small shape of it lit. Redrawn only when the chord changes.
@@ -961,7 +961,8 @@ async function saveSync() {
   refreshFollow();
   if ($("clearTaps")) $("clearTaps").hidden = !Object.keys(c.sync.taps).length;
   try {
-    await putFile(`songs/${enc(c.name)}/sync.json`, JSON.stringify(c.sync));
+    c.syncAll[c.sheetFile] = c.sync;
+    await putFile(`songs/${enc(c.name)}/sync.json`, JSON.stringify(c.syncAll));
   } catch (e) { showStatus(`Couldn't save the taps: ${e.message}`, true); }
 }
 
@@ -1311,6 +1312,44 @@ const HAVE = [
   ["lyrics", "Lyrics", "synced lyrics, so the sheet scrolls with the singing"],
   ["riffs", "Riffs", "marked riffs to loop"],
 ];
+// Versions: a song can hold several chord sheets (sheet*.cho) and tabs (tab*.<ext>), described by versions.json:
+// {artist, sheets: [{file, source, url, type: "Chords" | "Tabs", part, version, rating, votes}], tabs: [{file, source,
+// url, note}], sheet: the chosen sheet file or "detected", tab: the chosen tab file}. Without a choice the best one shows.
+const isSheetFile = (n) => /^sheet.*\.cho$/.test(n);
+const isTabFile = (n) => n.startsWith("tab") && TAB_EXT.includes(extOf(n));
+// The star rating pulled towards 3.5 when few people voted: 5 stars from 3 votes ranks under 4.8 from 4,000.
+const ratingScore = (v) => ((v.rating || 0) * (v.votes || 0) + 3.5 * 10) / ((v.votes || 0) + 10);
+const sheetMeta = (meta, file) => (meta.sheets || []).find((m) => m.file === file);
+// Your own sheet first (it is what you have been playing, with its pins), else the best-rated chord version. Detected
+// chords are rough, so they show only when picked.
+function pickSheet(files, meta) {
+  if (meta.sheet === "detected" || files.includes(meta.sheet)) return meta.sheet;
+  if (files.includes("sheet.cho")) return "sheet.cho";
+  const ranked = files.filter((f) => sheetMeta(meta, f))
+    .sort((a, b) => (sheetMeta(meta, b).type === "Chords") - (sheetMeta(meta, a).type === "Chords") || ratingScore(sheetMeta(meta, b)) - ratingScore(sheetMeta(meta, a)));
+  return ranked[0] || files[0] || null;
+}
+// The tab file added by hand (tab.<ext>) first, else the versions in the order they were ranked when added.
+function pickTab(files, meta) {
+  if (files.includes(meta.tab)) return meta.tab;
+  const own = files.find((f) => f.startsWith("tab."));
+  if (own) return own;
+  const listed = (meta.tabs || []).map((t) => t.file).find((f) => files.includes(f));
+  return listed || files[0] || null;
+}
+function sheetLabel(file, meta) {
+  if (file === "detected") return "Detected from the recording (rough)";
+  if (file === "sheet.cho") return "Your sheet";
+  const m = sheetMeta(meta, file);
+  if (!m) return file;
+  const kind = m.type === "Tabs" ? `Tab${m.part ? ` (${m.part})` : ""}` : "Chords";
+  return `${kind} v${m.version} · ${m.source} · ${m.votes ? `★ ${m.rating.toFixed(1)}, ${m.votes} votes` : "not rated"}`;
+}
+function tabLabel(file, meta) {
+  const m = (meta.tabs || []).find((t) => t.file === file);
+  return m ? [m.source, m.note].filter(Boolean).join(" · ") : file.startsWith("tab.") ? "Your tab file" : file;
+}
+
 // How hard a chord shape is, from its fingering: one point per finger, one per fret of stretch between the lowest and
 // highest pressed fret, three for a barre, one for playing up the neck. Em scores 2, C 5, F 9. null without a shape.
 function chordDifficulty(name) {
@@ -1342,9 +1381,12 @@ async function songContents(name) {
   const lrc = files.find((f) => f.name === "lyrics.lrc");
   // The chords as the sheet writes them (capo shapes are what you play), else the ones detected in the recording.
   const detected = has("chords.json") ? simplifyChanges(JSON.parse(await getText(`songs/${enc(name)}/chords.json`))) : [];
+  const meta = has("versions.json") ? JSON.parse(await getText(`songs/${enc(name)}/versions.json`)) : {};
+  const sheetFiles = files.map((f) => f.name).filter(isSheetFile);
+  const sheet = pickSheet(sheetFiles, meta);
   let chords = [];
-  if (has("sheet.cho")) {
-    const song = new ChordSheetJS.ChordProParser().parse(await getText(`songs/${enc(name)}/sheet.cho`));
+  if (sheet && sheet !== "detected") {
+    const song = new ChordSheetJS.ChordProParser().parse(await getText(`songs/${enc(name)}/${enc(sheet)}`));
     for (const line of song.lines) for (const item of line.items) if (item.chords) chords.push(item.chords);
   }
   if (!chords.some(fingering)) chords = detected.filter((d) => d.chord !== "N").map((d) => d.chord);
@@ -1355,8 +1397,8 @@ async function songContents(name) {
     difficulty: songDifficulty(chords, pace),
     song: files.some((f) => f.name.startsWith("original.")),
     split: has("no_guitar.mp3") && has("guitar.mp3"),
-    chords: has("sheet.cho"),
-    tab: files.some((f) => f.name.startsWith("tab.") && TAB_EXT.includes(extOf(f.name))),
+    chords: sheetFiles.length,
+    tab: files.some((f) => isTabFile(f.name)),
     lyrics: Boolean(lrc && lrc.size > 0),
     riffs: has("bookmarks.json") ? JSON.parse(await getText(`songs/${enc(name)}/bookmarks.json`)).length : 0,
   };
@@ -1546,14 +1588,22 @@ async function showSong(name) {
   main.replaceChildren(el("div", { class: "wrap muted" }, "Loading…"));
   const [files, state] = await Promise.all([listDir(`songs/${enc(name)}/`), processingState()]);
   const fileNames = files.filter((f) => f.type === "file").map((f) => f.name);
-  const sheetFile = fileNames.includes("sheet.cho") ? "sheet.cho" : null;
-  const tabFile = files.filter((f) => f.type === "file" && f.name.startsWith("tab.") && TAB_EXT.includes(extOf(f.name)))
-    .sort((a, b) => new Date(b.mtime) - new Date(a.mtime))[0];
+  const versions = fileNames.includes("versions.json") ? JSON.parse(await getText(`songs/${enc(name)}/versions.json`)) : {};
+  const sheetFiles = fileNames.filter(isSheetFile);
+  const tabFiles = fileNames.filter(isTabFile);
+  const sheetChoice = pickSheet(sheetFiles, versions);
+  const sheetFile = sheetChoice === "detected" ? null : sheetChoice;
+  const tabFile = pickTab(tabFiles, versions);
   const original = fileNames.find((f) => f.startsWith("original."));
   const prev = current && current.name === name ? current : null;
+  // Pins are kept per version file: {file: pins}. Files from before versions held one version's pins at the top level.
+  const perFile = (text, legacyKey, legacyFile) => { const d = JSON.parse(text); return legacyKey in d ? { [legacyFile]: d } : d; };
+  const syncAll = fileNames.includes("sync.json") ? perFile(await getText(`songs/${enc(name)}/sync.json`), "count", "sheet.cho") : {};
+  const tabSyncAll = fileNames.includes("tabsync.json") ? perFile(await getText(`songs/${enc(name)}/tabsync.json`), "bars", tabFiles.find((f) => f.startsWith("tab.")) || "") : {};
   current = {
-    name, sheetFile, tabFile: tabFile && tabFile.name,
-    sheetText: sheetFile ? await getText(`songs/${enc(name)}/${sheetFile}`) : "",
+    name, sheetFile, tabFile, versions, sheetFiles, tabFiles, syncAll, tabSyncAll,
+    showDetected: sheetChoice === "detected",
+    sheetText: sheetFile ? await getText(`songs/${enc(name)}/${enc(sheetFile)}`) : "",
     transpose: prev ? prev.transpose : 0, scale: prev ? prev.scale : 1, tabTrack: prev ? prev.tabTrack : null,
     view: prev ? prev.view : sheetFile || !tabFile ? "chords" : "tab",
     busy: state.busy.has(name), bad: state.bad.get(name),
@@ -1561,9 +1611,9 @@ async function showSong(name) {
     detected: fileNames.includes("chords.json") ? simplifyChanges(JSON.parse(await getText(`songs/${enc(name)}/chords.json`))) : null,
     hasAudio: Boolean(original),
     bookmarks: fileNames.includes("bookmarks.json") ? JSON.parse(await getText(`songs/${enc(name)}/bookmarks.json`)) : [],
-    tabSync: fileNames.includes("tabsync.json") ? JSON.parse(await getText(`songs/${enc(name)}/tabsync.json`)) : { bars: 0, taps: {} },
+    tabSync: tabSyncAll[tabFile] || { bars: 0, taps: {} },
     // {count: chords on the sheet, taps: {chord index: seconds}}: lines pinned by hand while following the sheet.
-    sync: fileNames.includes("sync.json") ? JSON.parse(await getText(`songs/${enc(name)}/sync.json`)) : { count: 0, taps: {} },
+    sync: syncAll[sheetFile] || { count: 0, taps: {} },
     // "other" when the splitter found no guitar and used Demucs' "other" part (a ukulele, for one).
     // {track key: mean dB}, written by the splitter; without it the track plays unlevelled.
     levels: fileNames.includes("levels.json") ? JSON.parse(await getText(`songs/${enc(name)}/levels.json`)) : null,
@@ -1607,6 +1657,8 @@ function renderSong() {
     practice.songs[c.name] >= 60 && el("span", { class: "muted", title: "Time practiced on this song" }, minutes(practice.songs[c.name])),
     el("span", { class: "spacer" }),
     c.tabFile && el("div", { class: "seg", role: "group", "aria-label": "Show" }, viewBtn("chords", "Chords", "C"), viewBtn("tab", "Tab", "T")),
+    c.view === "chords" && versionPicker("sheet", [...c.sheetFiles, ...(c.detected ? ["detected"] : [])], c.sheetFile || (c.showDetected ? "detected" : ""), (f) => sheetLabel(f, c.versions)),
+    c.view === "tab" && c.tabFiles.length > 1 && versionPicker("tab", c.tabFiles, c.tabFile, (f) => tabLabel(f, c.versions)),
     c.view === "chords" && c.sheetText && [
       el("div", { class: "group" }, el("span", { class: "label" }, "Key"), el("button", { onclick: () => transpose(-1), "aria-label": "Key down" }, "−"), el("span", { class: "val" }, c.transpose > 0 ? `+${c.transpose}` : String(c.transpose)), el("button", { onclick: () => transpose(1), "aria-label": "Key up" }, "+")),
       el("div", { class: "group" }, el("span", { class: "label" }, "Text"), el("button", { onclick: () => zoom(-0.1), "aria-label": "Smaller text" }, "A−"), el("button", { onclick: () => zoom(0.1), "aria-label": "Bigger text" }, "A+")),
@@ -1614,7 +1666,8 @@ function renderSong() {
     ],
     el("details", { class: "menu" }, el("summary", {}, "Edit ▾"),
       el("div", { class: "menu-list" },
-        menuItem(c.sheetText ? "Edit chords (E)" : "Add chords (E)", () => { c.view = "chords"; editSheet(); }),
+        menuItem(c.sheetText ? "Edit this version (E)" : "Add chords (E)", () => { c.view = "chords"; editSheet(); }),
+        menuItem("Find versions online", () => findVersions(c).catch((e) => showStatus(`Couldn't find versions: ${e.message}`, true))),
         menuItem(c.hasAudio ? "Replace the song file" : "Add the song file", () => pickAndUpload("audio")),
         menuItem(c.tabFile ? "Replace the tab" : "Add a tab", () => pickAndUpload("tab")))),
   );
@@ -1629,26 +1682,27 @@ function renderSong() {
     const following = player.kind === "audio";
     lastShownChord = -1;
     const banner = following && c.detected && el("div", { class: "nowchord", "aria-live": "polite" },
-      el("span", { class: "now", id: "nowChord" }, "–"),
-      el("span", { class: "next muted", id: "nextChord" }, ""),
+      el("span", { class: "now", id: "nowChord", hidden: !c.showDetected }, "–"),
+      el("span", { class: "next muted", id: "nextChord", hidden: !c.showDetected }, ""),
       el("span", { class: "hint" }, "Bar off? Press", el("kbd", {}, "S"), " on its first beat."),
       el("button", { id: "clearTabTaps", hidden: !Object.keys(c.tabSync.taps).length, onclick: clearTabTaps }, "Clear pins"));
     const how = player.kind === "tab"
       ? el("p", { class: "hint" }, "Playing the tab's notes. Pick Full song, Band or Guitar only below to play along with the recording.")
       : following && el("p", { class: "hint" }, "The tab follows the recording. Tab playback below plays just the tab's notes.");
     const shapes = [...songChords(c)].map(diagram);
-    const rail = el("aside", { class: "rail", "aria-label": "Chord shapes" }, banner && railNow(), shapes);
+    const rail = el("aside", { class: "rail", "aria-label": "Chord shapes" }, banner && c.showDetected && railNow(), shapes);
     body = el("div", { class: "song-body" },
       el("div", { class: "tab-col" }, notes, banner, how, el("label", { id: "tabtrackrow", class: "row", hidden: true }, el("span", { class: "label" }, "Part"), track), el("div", { class: "tab-paper", id: "tabhost" })),
-      shapes.length || banner ? rail : null);
+      shapes.length || (banner && c.showDetected) ? rail : null);
   } else {
     const sheet = el("div", { class: "sheet", style: `--sheet-scale:${c.scale}` }, notes);
     const rail = el("aside", { class: "rail", "aria-label": "Chord shapes" });
     if (c.detected) {
       lastShownChord = -1;
       sheet.append(el("div", { class: "nowchord", "aria-live": "polite" },
-        el("span", { class: "now", id: "nowChord" }, "–"),
-        el("span", { class: "next muted", id: "nextChord" }, "Press Play: the sheet follows the song"),
+        el("span", { class: "now", id: "nowChord", hidden: !c.showDetected }, "–"),
+        el("span", { class: "next muted", id: "nextChord", hidden: !c.showDetected }, ""),
+        c.sheetText && el("span", { class: "muted" }, "Press Play: the sheet follows the song."),
         c.sheetText && el("span", { class: "hint" }, "Line off? Press", el("kbd", {}, "S"), " as the next line starts. Click a chord to jump to it."),
         el("button", { id: "clearTaps", hidden: !Object.keys(c.sync.taps).length, onclick: clearTaps }, "Clear taps"),
         el("button", { id: "resumeFollow", class: "primary", hidden: true, onclick: resumeFollow, title: "You scrolled, so the sheet stopped moving. This brings it back to the line being played." }, "Follow", el("kbd", {}, "F"))));
@@ -1668,18 +1722,77 @@ function renderSong() {
       setupFollow(holder);
       for (const line of song.lines) for (const item of line.items) if (item.chords) chords.add(item.chords);
     }
-    // A sheet without chords (or none at all): show the shapes of the chords detected in the recording instead.
-    if (!chords.size && c.detected) {
-      sheet.append(el("p", { class: "muted" }, "The shapes on the right were detected from the recording. Press Add chords to add a sheet with lyrics."));
+    if (c.showDetected) {
+      sheet.append(el("p", { class: "muted" }, "Detected from the recording: the big chord follows the song, and the shapes on the right are every chord heard. A machine's guess, so it can be wrong."));
       for (const d of c.detected) if (d.chord !== "N") chords.add(d.chord);
-    } else if (!chords.size) sheet.append(el("p", { class: "empty muted" }, "No chords yet. Press Add chords and paste them in, chords above lyrics."));
+    } else if (!c.sheetText) {
+      sheet.append(el("p", { class: "empty muted" }, c.sheetFiles.length
+        ? "Pick a version above."
+        : "No chord sheet for this song yet. Edit ▸ Find versions online, or Add chords to paste your own." + (c.detected ? " Detected (in Version) shows the chords heard in the recording." : "")));
+    }
     rail.append(...[...chords].map(diagram));
-    if (c.detected) rail.prepend(railNow());
+    if (c.detected && (c.showDetected || c.follow)) rail.prepend(railNow());
     body = el("div", { class: "song-body" }, sheet, chords.size ? rail : null);
   }
   main.replaceChildren(head, body);
   if (c.view === "tab" && c.tabFile) mountTab();
   else if (player.tabApi || tabFollow) { destroyTab(); if (player.kind === "tab") selectSource(""); }
+}
+
+// A Version list: the files to choose from, the one showing, and how each is named.
+function versionPicker(kind, files, chosen, label) {
+  if (!files.length) return null;
+  const pick = el("select", { "aria-label": kind === "sheet" ? "Chord sheet version" : "Tab version" },
+    !chosen && el("option", { value: "" }, "Pick a version…"),
+    files.map((f) => el("option", { value: f }, label(f))));
+  pick.value = chosen;
+  pick.addEventListener("change", async () => {
+    pick.blur();
+    current.versions[kind] = pick.value;
+    try { await saveVersions(current); } catch (e) { showStatus(e.message, true); }
+    await showSong(current.name);
+  });
+  return el("label", { class: "group" }, el("span", { class: "label" }, "Version"), pick);
+}
+
+async function saveVersions(c) {
+  await putFile(`songs/${enc(c.name)}/versions.json`, JSON.stringify(c.versions, null, 1));
+}
+
+// Every Ultimate Guitar chord and tab version of this song, saved as its own sheet. The artist is the one saved for the
+// song, else the one whose versions of this title most people voted on.
+async function findVersions(c) {
+  showStatus("Looking for versions online…");
+  const r = await fetch(`/versions?q=${enc(c.name)}`);
+  const found = await r.json();
+  if (!r.ok) throw new Error(found.error || `HTTP ${r.status}`);
+  const title = lyricWords(c.name).join(" ");
+  const same = found.filter((v) => lyricWords(v.song).join(" ") === title);
+  let artist = c.versions.artist;
+  if (!artist) {
+    const votes = {};
+    for (const v of same) votes[v.artist] = (votes[v.artist] || 0) + v.votes + 1;
+    artist = Object.entries(votes).sort((a, b) => b[1] - a[1])[0]?.[0];
+  }
+  if (!artist) { showStatus(`Ultimate Guitar has no versions of ${c.name}.`, true); return; }
+  const have = new Set((c.versions.sheets || []).map((m) => m.url));
+  const todo = same.filter((v) => v.artist === artist && !have.has(v.url));
+  const failed = [];
+  for (const [i, v] of todo.entries()) {
+    showStatus(`Downloading version ${i + 1} of ${todo.length} by ${artist}…`);
+    try {
+      const imp = await fetch(`/import?url=${enc(v.url)}`);
+      const body = await imp.json();
+      if (!imp.ok) throw new Error(body.error || `HTTP ${imp.status}`);
+      const file = `sheet-ug-${v.url.split("-").pop()}.cho`;
+      await putFile(`songs/${enc(c.name)}/${enc(file)}`, toChordPro(body.text));
+      c.versions.sheets = [...(c.versions.sheets || []), { file, source: "Ultimate Guitar", ...v }];
+    } catch (e) { failed.push(`${v.type} v${v.version}: ${e.message}`); }
+  }
+  c.versions.artist = artist;
+  await saveVersions(c);
+  await showSong(c.name);
+  showStatus(`${todo.length - failed.length} new versions by ${artist}${failed.length ? `; ${failed.length} failed (${failed.join("; ")})` : ""}.`, failed.length > 0);
 }
 
 const railNow = () => el("div", { class: "rail-now", id: "railNow", hidden: true, "aria-live": "polite" });
@@ -1712,7 +1825,10 @@ function editSheet() {
   ta.value = c.sheetText;
   const save = async () => {
     try {
-      await putFile(`songs/${enc(c.name)}/sheet.cho`, toChordPro(ta.value));
+      const file = c.sheetFile || "sheet.cho";
+      await putFile(`songs/${enc(c.name)}/${enc(file)}`, toChordPro(ta.value));
+      c.versions.sheet = file;
+      await saveVersions(c);
       showStatus("Chords saved.");
       await showSong(c.name);
     } catch (e) { showStatus(e.message, true); }
@@ -1878,7 +1994,8 @@ async function saveTabSync() {
   if (tabFollow && tabFollow.times) applyTabTimes();
   if ($("clearTabTaps")) $("clearTabTaps").hidden = !Object.keys(c.tabSync.taps).length;
   try {
-    await putFile(`songs/${enc(c.name)}/tabsync.json`, JSON.stringify(c.tabSync));
+    c.tabSyncAll[c.tabFile] = c.tabSync;
+    await putFile(`songs/${enc(c.name)}/tabsync.json`, JSON.stringify(c.tabSyncAll));
   } catch (e) { showStatus(`Couldn't save the pins: ${e.message}`, true); }
 }
 
