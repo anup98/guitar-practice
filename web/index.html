@@ -134,6 +134,8 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 .chord-sheet .paragraph.tab .literal { font-family: ui-monospace, "DejaVu Sans Mono", monospace; font-size: 0.8em; white-space: pre; overflow-x: auto; color: var(--bone); }
 
 /* Tab: notation on paper, like a sheet on a stand */
+.tab-col { flex: 1; min-width: 0; padding-top: 1.2em; }
+.tab-col > :not(.tab-paper) { margin-left: 2.2em; margin-right: 2.2em; }
 .tab-paper { background: var(--paper); color: var(--ink); margin: 1.2em 2.2em 4em; border-radius: 0.3em; min-height: 60vh; }
 .at-cursor-bar { background: rgba(214, 169, 78, 0.22); }
 .at-cursor-beat { background: #b5482f; width: 3px; }
@@ -484,6 +486,7 @@ setInterval(function tick() {
     $("cur").textContent = fmtTime(audio.currentTime);
     if (current && current.detected && $("nowChord")) showDetectedChord(current.detected, audio.currentTime);
     if (current && current.follow && current.follow.els[0].isConnected) followSheet(audio.currentTime);
+    if (tabFollow && tabFollow.times) tabFollow.api.player.output.updatePosition(audio.currentTime * 1000);
   }
 }, 50);
 
@@ -629,6 +632,138 @@ function applyTaps(auto, taps) {
     const f = span > 0 ? (t - auto[a]) / span : (i - a) / (b - a);
     return taps[a] + f * (taps[b] - taps[a]);
   });
+}
+
+/* ---------- A tab following the recording: where each bar is played in the backing track ---------- */
+
+// The tab in the order it is played (repeats unrolled), on its own written clock: [{barIndex, occurrence, ms}] per bar
+// and [{ms, dur, pc}] per pitched note. lookup is alphaTab's MidiTickLookup, whose bars are already in played order.
+function tabTimeline(score, lookup) {
+  const msPerTick = (tempo) => 60000 / (tempo * 960);
+  const bars = [], notes = [], seen = new Map();
+  let ms = 0;
+  for (const mb of lookup.masterBars) {
+    const changes = [...mb.tempoChanges].sort((a, b) => a.tick - b.tick);
+    const at = (tick) => {
+      let t = ms, from = mb.start, tempo = changes.length && changes[0].tick <= mb.start ? changes[0].tempo : mb.tempo;
+      for (const c of changes) {
+        if (c.tick <= from) { tempo = c.tempo; continue; }
+        if (c.tick >= tick) break;
+        t += (c.tick - from) * msPerTick(tempo);
+        from = c.tick;
+        tempo = c.tempo;
+      }
+      return t + (tick - from) * msPerTick(tempo);
+    };
+    const index = mb.masterBar.index;
+    const occurrence = seen.get(index) || 0;
+    seen.set(index, occurrence + 1);
+    bars.push({ barIndex: index, occurrence, ms });
+    for (const track of score.tracks) {
+      if (track.isPercussion) continue;
+      for (const staff of track.staves) for (const voice of staff.bars[index].voices) for (const beat of voice.beats) {
+        if (beat.isRest) continue;
+        const start = at(mb.start + beat.playbackStart), end = at(mb.start + beat.playbackStart + beat.playbackDuration);
+        for (const note of beat.notes) if (!note.isDead && !note.isTieDestination) notes.push({ ms: start, dur: end - start, pc: ((note.realValue % 12) + 12) % 12 });
+      }
+    }
+    ms = at(mb.end);
+  }
+  return { bars, notes, endMs: ms };
+}
+
+// A 12-note profile per step-second frame: of the tab's notes, or of the detected chords (root, third and fifth).
+function tabChroma(timeline, step) {
+  const F = Math.ceil(timeline.endMs / 1000 / step), out = new Float32Array(F * 12);
+  for (const n of timeline.notes) {
+    const a = n.ms / 1000, b = (n.ms + n.dur) / 1000;
+    for (let f = Math.floor(a / step); f < Math.min(F, Math.ceil(b / step)); f++) {
+      const overlap = Math.min(b, (f + 1) * step) - Math.max(a, f * step);
+      if (overlap > 0) out[f * 12 + n.pc] += overlap;
+    }
+  }
+  return out;
+}
+function chordChroma(detected, seconds, step) {
+  const F = Math.ceil(seconds / step), out = new Float32Array(F * 12);
+  detected.forEach((d, i) => {
+    const code = d.chord === "N" ? -1 : chordCode(d.chord);
+    if (code < 0) return;
+    const root = code >> 1;
+    const end = i + 1 < detected.length ? detected[i + 1].t : seconds;
+    for (let f = Math.floor(d.t / step); f < Math.min(F, Math.ceil(end / step)); f++) {
+      for (const p of [root, (root + (code & 1 ? 3 : 4)) % 12, (root + 7) % 12]) out[f * 12 + p] = 1;
+    }
+  });
+  return out;
+}
+
+// Where each tab frame falls in the recording (a recording frame per tab frame), or null. Dynamic time warping of the
+// two profiles by cosine distance, in a band around the straight line, after the key shift that best matches their
+// overall note balance (a tab written in E for a band tuned a half step down). Steps (1,1), (2,1) and (1,2) only, so
+// every stretch of the tab plays between half and double its written speed: with free steps, a long solo over a
+// repeating loop piled whole bars onto one moment. Open start and end: the recording may have an intro the tab leaves
+// out, and may fade out before the tab's last bars.
+function warpFrames(tab, rec) {
+  const I = tab.length / 12, J = rec.length / 12;
+  if (!I || !J) return null;
+  const total = (v, n) => { const s = new Float64Array(12); for (let i = 0; i < n; i++) for (let p = 0; p < 12; p++) s[p] += v[i * 12 + p]; return s; };
+  const ts = total(tab, I), rs = total(rec, J);
+  let shift = 0, best = -Infinity;
+  for (let k = 0; k < 12; k++) {
+    let dot = 0;
+    for (let p = 0; p < 12; p++) dot += ts[p] * rs[(p + k) % 12];
+    if (dot > best) { best = dot; shift = k; }
+  }
+  const norm = (v, i) => { let s = 0; for (let p = 0; p < 12; p++) s += v[i * 12 + p] ** 2; return Math.sqrt(s); };
+  const tn = Float64Array.from({ length: I }, (_, i) => norm(tab, i)), rn = Float64Array.from({ length: J }, (_, j) => norm(rec, j));
+  // Silence against notes costs half a mismatch; silence against silence is free.
+  const SILENT = 0.5, BAND = 0.25;
+  const cost = (i, j) => {
+    if (!tn[i] || !rn[j]) return tn[i] || rn[j] ? SILENT : 0;
+    let dot = 0;
+    for (let p = 0; p < 12; p++) dot += tab[i * 12 + p] * rec[j * 12 + (p + shift) % 12];
+    return 1 - dot / (tn[i] * rn[j]);
+  };
+  const D = new Float32Array(I * J).fill(Infinity);
+  const dir = new Uint8Array(I * J); // 1 diagonal, 2 from (i-2, j-1), 3 from (i-1, j-2)
+  for (let i = 0; i < I; i++) {
+    const lo = Math.max(0, Math.floor((i / I - BAND) * J)), hi = Math.min(J - 1, Math.ceil((i / I + BAND) * J));
+    for (let j = lo; j <= hi; j++) {
+      const c = cost(i, j);
+      if (i === 0) { D[j] = c; continue; } // open start: the recording may open with drums or an intro the tab leaves out
+      let m = Infinity, d = 0;
+      if (i && j && D[(i - 1) * J + j - 1] < m) { m = D[(i - 1) * J + j - 1]; d = 1; }
+      if (i > 1 && j && D[(i - 2) * J + j - 1] + cost(i - 1, j) < m) { m = D[(i - 2) * J + j - 1] + cost(i - 1, j); d = 2; }
+      if (i && j > 1 && D[(i - 1) * J + j - 2] + cost(i, j - 1) < m) { m = D[(i - 1) * J + j - 2] + cost(i, j - 1); d = 3; }
+      if (!d) continue;
+      D[i * J + j] = c + m;
+      dir[i * J + j] = d;
+    }
+  }
+  let i = -1, bestEnd = Infinity;
+  for (let k = Math.floor(I / 2); k < I; k++) { const v = D[k * J + J - 1] / (k + J); if (v < bestEnd) { bestEnd = v; i = k; } }
+  if (i < 0) return null;
+  const map = new Float64Array(I).fill(-1);
+  for (let k = i + 1; k < I; k++) map[k] = J - 1 + (k - i); // past the recording's end: written speed
+  let j = J - 1;
+  while (i >= 0 && j >= 0) {
+    map[i] = map[i] < 0 ? j : Math.min(map[i], j);
+    const d = dir[i * J + j];
+    if (d === 1) { i--; j--; }
+    else if (d === 2) { map[i - 1] = j; i -= 2; j--; }
+    else if (d === 3) { i--; j -= 2; }
+    else break;
+  }
+  return map;
+}
+
+// When each played bar starts in the recording, in seconds, from the detected chords; null when nothing lines up.
+function alignTab(timeline, detected, seconds) {
+  const STEP = 0.25;
+  const map = warpFrames(tabChroma(timeline, STEP), chordChroma(detected, seconds, STEP));
+  if (!map) return null;
+  return timeline.bars.map((b) => map[Math.min(map.length - 1, Math.floor(b.ms / 1000 / STEP))] * STEP);
 }
 
 function lyricWords(text) {
@@ -888,6 +1023,9 @@ function selectSource(value, keepPlace = false) {
   renderBookmarks();
   // The tab's synth only exists while the tab is on screen; without this, Play does nothing in the chords view.
   if (value === "tab" && current && current.view !== "tab") { current.view = "tab"; renderSong(); }
+  // On the tab, switching between its synth and a backing track remounts it in the other mode (and shows or hides
+  // the detected chords, which are the recording's). Between backing tracks it keeps following.
+  else if (keepPlace && current && current.view === "tab" && $("tabhost") && Boolean(tabFollow) !== (player.kind === "audio")) renderSong();
 }
 // Hand focus back to the page: while the list has focus the hotkeys are off (Space would reopen it).
 $("source").addEventListener("change", (e) => { selectSource(e.target.value, true); e.target.blur(); });
@@ -1010,7 +1148,7 @@ let favoritesOnly = localStorage.getItem("favoritesOnly") === "1";
 async function showHome() {
   current = null;
   player.pause();
-  if (player.tabApi) { player.tabApi.destroy(); player.tabApi = null; }
+  destroyTab();
   selectSource("");
   $("transport").hidden = true;
   main.replaceChildren(el("div", { class: "wrap muted" }, "Loading songs…"));
@@ -1180,6 +1318,7 @@ async function showSong(name) {
     detected: fileNames.includes("chords.json") ? simplifyChanges(JSON.parse(await getText(`songs/${enc(name)}/chords.json`))) : null,
     hasAudio: Boolean(original),
     bookmarks: fileNames.includes("bookmarks.json") ? JSON.parse(await getText(`songs/${enc(name)}/bookmarks.json`)) : [],
+    tabSync: fileNames.includes("tabsync.json") ? JSON.parse(await getText(`songs/${enc(name)}/tabsync.json`)) : { bars: 0, taps: {} },
     // {count: chords on the sheet, taps: {chord index: seconds}}: lines pinned by hand while following the sheet.
     sync: fileNames.includes("sync.json") ? JSON.parse(await getText(`songs/${enc(name)}/sync.json`)) : { count: 0, taps: {} },
     // "other" when the splitter found no guitar and used Demucs' "other" part (a ukulele, for one).
@@ -1235,7 +1374,20 @@ function renderSong() {
   let body;
   if (c.view === "tab" && c.tabFile) {
     const track = el("select", { id: "tabtrack", "aria-label": "Tab track" });
-    body = el("div", {}, notes, el("label", { id: "tabtrackrow", class: "row", hidden: true }, "Track ", track), el("div", { class: "tab-paper", id: "tabhost" }));
+    const following = player.kind === "audio";
+    lastShownChord = -1;
+    const banner = following && c.detected && el("div", { class: "nowchord", "aria-live": "polite" },
+      el("span", { class: "now", id: "nowChord" }, "–"),
+      el("span", { class: "next muted", id: "nextChord" }, ""),
+      el("span", { class: "muted" }, "Bar off? Press", el("kbd", {}, "S"), "on the first beat of a bar."),
+      el("button", { id: "clearTabTaps", hidden: !Object.keys(c.tabSync.taps).length, onclick: clearTabTaps }, "Clear pins"));
+    const how = player.kind === "tab"
+      ? el("p", { class: "muted" }, "Tab playback: the computer plays the notes in this tab. Pick a backing track (O, N or G) to hear the band and have the tab follow it.")
+      : following && el("p", { class: "muted" }, "The tab follows the backing track. Tab playback in the list plays the notes alone, at any speed.");
+    const rail = el("aside", { class: "rail", "aria-label": "Chord shapes" }, [...songChords(c)].map(diagram));
+    body = el("div", { class: "song-body" },
+      el("div", { class: "tab-col" }, notes, banner, how, el("label", { id: "tabtrackrow", class: "row", hidden: true }, "Track ", track), el("div", { class: "tab-paper", id: "tabhost" })),
+      rail.childElementCount ? rail : null);
   } else {
     const sheet = el("div", { class: "sheet", style: `--sheet-scale:${c.scale}` }, notes);
     const rail = el("aside", { class: "rail", "aria-label": "Chord shapes" });
@@ -1273,7 +1425,18 @@ function renderSong() {
   }
   main.replaceChildren(head, body);
   if (c.view === "tab" && c.tabFile) mountTab();
-  else if (player.tabApi) { player.tabApi.destroy(); player.tabApi = null; if (player.kind === "tab") selectSource(""); }
+  else if (player.tabApi || tabFollow) { destroyTab(); if (player.kind === "tab") selectSource(""); }
+}
+
+// The chords for the shapes rail: the sheet's, in its current key, else the ones detected in the recording.
+function songChords(c) {
+  const chords = new Set();
+  if (c.sheetText) {
+    const song = new ChordSheetJS.ChordProParser().parse(c.sheetText).transpose(c.transpose);
+    for (const line of song.lines) for (const item of line.items) if (item.chords) chords.add(item.chords);
+  }
+  if (!chords.size && c.detected) for (const d of c.detected) if (d.chord !== "N") chords.add(d.chord);
+  return chords;
 }
 
 function toggleFavorite(n) {
@@ -1323,22 +1486,38 @@ function pickAndUpload(kind) {
   input.click();
 }
 
+// The tab on screen plays one of two ways. With "Tab playback" its own synth plays it (player.tabApi). With a backing
+// track the recording plays and the tab's cursor follows it (tabFollow): alphaTab in external-media mode, told the
+// track's time every tick, with every bar pinned to where it is played (alignTab, then the taps in tabsync.json).
+let tabFollow = null; // { api, timeline, auto, times }
+
+function destroyTab() {
+  if (player.tabApi) { player.tabApi.destroy(); player.tabApi = null; }
+  if (tabFollow) { tabFollow.api.destroy(); tabFollow = null; }
+}
+
 function mountTab() {
   const host = $("tabhost");
-  if (player.tabApi) player.tabApi.destroy();
+  destroyTab();
+  const follow = player.kind === "audio";
   // Absolute URLs: alphaTab's player worker starts from a blob: URL, where a relative path does not resolve.
   // useWorkers off: with the render worker the score never drew in testing; a song tab renders in well under a second without it.
   const abs = (p) => new URL(p, location.href).href;
   const api = new alphaTab.AlphaTabApi(host, {
     core: { file: abs(`/library/songs/${enc(current.name)}/${enc(current.tabFile)}`), fontDirectory: abs("/vendor/alphatab/font/"), scriptFile: abs("/vendor/alphatab/alphaTab.min.js"), useWorkers: false },
     display: { scale: 1.6 }, // readable from the couch on a 1080p TV
-    player: { enablePlayer: true, soundFont: abs("/vendor/alphatab/soundfont/sonivox.sf2"), scrollElement: main },
+    player: follow
+      ? { enablePlayer: true, playerMode: alphaTab.PlayerMode.EnabledExternalMedia, scrollElement: main }
+      : { enablePlayer: true, soundFont: abs("/vendor/alphatab/soundfont/sonivox.sf2"), scrollElement: main },
   });
-  player.tabApi = api;
-  player.tabDuration = 0;
-  api.playbackSpeed = player.rate;
-  api.countInVolume = player.countIn ? 1 : 0;
   api.error.on((e) => showStatus(`Couldn't show the tab: ${e.message}`, true));
+  if (follow) followTrack(api);
+  else {
+    player.tabApi = api;
+    player.tabDuration = 0;
+    api.playbackSpeed = player.rate;
+    api.countInVolume = player.countIn ? 1 : 0;
+  }
   // A band file holds several parts (rhythm, solo, bass); alphaTab draws only the first unless told otherwise.
   const pick = $("tabtrack");
   api.scoreLoaded.on((score) => {
@@ -1353,6 +1532,7 @@ function mountTab() {
     api.renderTracks([api.score.tracks[current.tabTrack]]);
     pick.blur();
   });
+  if (follow) return;
   api.playerStateChanged.on((e) => { player.tabPlaying = e.state === 1; syncPlayButton(); });
   api.playerPositionChanged.on((e) => {
     player.tabDuration = e.endTime;
@@ -1362,6 +1542,72 @@ function mountTab() {
       if (document.activeElement !== $("seek") && e.endTime) $("seek").value = (e.currentTime / e.endTime) * 1000;
     }
   });
+}
+
+// The recording drives: play, pause, speed and loops stay on the audio element; alphaTab only asks for seeks (a click
+// on a note) and is told the time by the player's tick.
+function followTrack(api) {
+  const f = { api, timeline: null, auto: null, times: null };
+  tabFollow = f;
+  api.player.output.handler = {
+    get backingTrackDuration() { return (audio.duration || 0) * 1000; },
+    get playbackRate() { return audio.playbackRate; },
+    set playbackRate(_) {}, // the page sets the speed on the audio itself
+    get masterVolume() { return audio.volume; },
+    set masterVolume(_) {},
+    seekTo(ms) { audio.currentTime = ms / 1000; },
+    play() { if (audio.paused) playAudio(); },
+    pause() { audio.pause(); },
+  };
+  api.midiLoaded.on(async () => {
+    if (!audio.duration) await new Promise((r) => audio.addEventListener("loadedmetadata", r, { once: true }));
+    if (tabFollow !== f) return;
+    const c = current;
+    f.timeline = tabTimeline(api.score, api.tickCache);
+    // Without detected chords (or when they line up with nothing), the tab is stretched evenly over the track.
+    f.auto = (c.detected && alignTab(f.timeline, c.detected, audio.duration)) || f.timeline.bars.map((b) => (b.ms / f.timeline.endMs) * audio.duration);
+    // Taps are by played bar; another tab file has other bars.
+    if (c.tabSync.bars !== f.timeline.bars.length) c.tabSync = { bars: f.timeline.bars.length, taps: {} };
+    applyTabTimes();
+  });
+}
+
+function applyTabTimes() {
+  const f = tabFollow;
+  f.times = applyTaps(f.auto, current.tabSync.taps);
+  f.api.score.applyFlatSyncPoints(f.timeline.bars.map((b, k) => ({ barIndex: b.barIndex, barOccurence: b.occurrence, barPosition: 0, millisecondOffset: Math.round(f.times[k] * 1000) })));
+  f.api.updateSyncPoints();
+  f.api.player.output.updatePosition(audio.currentTime * 1000);
+}
+
+// S while a backing track plays the tab: the bar line nearest to now is where the band is. Taps that would now run
+// backwards are dropped, as on the sheet.
+function tapTabBar() {
+  const f = tabFollow;
+  if (!f || !f.times) { showStatus("Play a backing track (O, N or G) first, then press S on the first beat of a bar.", true); return; }
+  const t = audio.currentTime;
+  let k = 0;
+  f.times.forEach((s, i) => { if (Math.abs(s - t) < Math.abs(f.times[k] - t)) k = i; });
+  const taps = current.tabSync.taps;
+  for (const key of Object.keys(taps)) if ((+key < k && taps[key] >= t) || (+key > k && taps[key] <= t)) delete taps[key];
+  taps[k] = Math.round(t * 100) / 100;
+  saveTabSync();
+  showStatus(`Pinned bar ${f.timeline.bars[k].barIndex + 1} to ${fmtTime(t)}. The bars around it follow.`);
+}
+
+function clearTabTaps() {
+  current.tabSync.taps = {};
+  saveTabSync();
+  showStatus("Pins cleared: the tab follows the detected chords again.");
+}
+
+async function saveTabSync() {
+  const c = current;
+  if (tabFollow && tabFollow.times) applyTabTimes();
+  if ($("clearTabTaps")) $("clearTabTaps").hidden = !Object.keys(c.tabSync.taps).length;
+  try {
+    await putFile(`songs/${enc(c.name)}/tabsync.json`, JSON.stringify(c.tabSync));
+  } catch (e) { showStatus(`Couldn't save the pins: ${e.message}`, true); }
 }
 
 /* ---------- One-minute chord changes: switch between two chords for a minute and count the changes ---------- */
@@ -1491,7 +1737,7 @@ document.addEventListener("keydown", (e) => {
     n: () => pickSource("no_guitar.mp3"),
     g: () => pickSource("guitar.mp3"),
     b: () => addBookmark(),
-    s: () => tapNextLine(),
+    s: () => (current.view === "tab" ? tapTabBar() : tapNextLine()),
     f: () => resumeFollow(),
     ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [String(n), () => jumpToBookmark(n - 1)])),
     "-": () => metro.setBpm(metro.bpm - 2),

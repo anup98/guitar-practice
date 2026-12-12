@@ -13,10 +13,10 @@ const pick = (name) => {
 };
 const ctx = {};
 vm.createContext(ctx);
-const FNS = ["isChordPro", "toChordPro", "simplifyChord", "simplifyChanges", "chordCode", "alignSheet", "applyTaps", "lyricWords", "parseLrc", "lyricPins"];
+const FNS = ["isChordPro", "toChordPro", "simplifyChord", "simplifyChanges", "chordCode", "alignSheet", "applyTaps", "lyricWords", "parseLrc", "lyricPins", "tabChroma", "chordChroma", "warpFrames", "alignTab"];
 vm.runInContext(`${fs.readFileSync(bundle, "utf8")};\n${/^const NOTE_INDEX.*$/m.exec(html)[0]}\n${FNS.map(pick).join("\n")}
 globalThis.api = { ChordSheetJS, ${FNS.join(", ")} };`, ctx);
-const { ChordSheetJS, isChordPro, toChordPro, simplifyChord, simplifyChanges, alignSheet, applyTaps, parseLrc, lyricPins } = ctx.api;
+const { ChordSheetJS, isChordPro, toChordPro, simplifyChord, simplifyChanges, alignSheet, applyTaps, parseLrc, lyricPins, alignTab } = ctx.api;
 
 const assert = (cond, msg) => { if (!cond) { console.error(`FAIL: ${msg}`); process.exit(1); } };
 const chordsOf = (pro) => {
@@ -102,4 +102,15 @@ const lrc = parseLrc("[00:10.00] Walking to the corner\n[00:14.50]\n[00:15.00] C
 assert(lrc.length === 4 && lrc[1].t === 15, `parseLrc: ${JSON.stringify(lrc)}`);
 const pins = lyricPins([{ first: 0, words: ["walking", "to", "the", "corner"] }, { first: 2, words: ["sing", "it", "once", "again"] }, { first: 4, words: ["walking", "to", "the", "corner"] }, { first: 6, words: ["oh"] }], lrc);
 assert(JSON.stringify(pins) === JSON.stringify({ 0: 10, 2: 20, 4: 25 }), `lyricPins: ${JSON.stringify(pins)}`);
+// A tab following a recording: 16 two-second bars of C G Am F (as notes), played 1.4x slower after a 3 s intro of
+// drums. Each bar should start where the recording plays it, not where the tab's own clock says.
+{
+  const PCS = { C: [0, 4, 7], G: [7, 11, 2], Am: [9, 0, 4], F: [5, 9, 0] };
+  const names = Array.from({ length: 16 }, (_, i) => ["C", "G", "Am", "F"][i % 4]);
+  const timeline = { bars: names.map((_, i) => ({ barIndex: i, occurrence: 0, ms: i * 2000 })), notes: [], endMs: names.length * 2000 };
+  names.forEach((n, i) => { for (const pc of PCS[n]) timeline.notes.push({ ms: i * 2000, dur: 2000, pc }); });
+  const played = [{ t: 0, chord: "N" }, ...names.map((n, i) => ({ t: 3 + i * 2.8, chord: n }))];
+  const starts = alignTab(timeline, played, 3 + names.length * 2.8);
+  assert(starts.every((t, i) => Math.abs(t - (3 + i * 2.8)) <= 0.5), `alignTab: ${starts.map((t) => t.toFixed(2)).join(" ")}`);
+}
 console.log("normalize: OK");
