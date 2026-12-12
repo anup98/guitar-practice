@@ -64,22 +64,35 @@ h2 { font-size: 1.25em; }
 #status.error { color: var(--alert); }
 
 /* Home */
-.home-head { display: flex; align-items: flex-end; gap: 1em; flex-wrap: wrap; margin-bottom: 1em; }
-.practice { display: grid; grid-template-columns: auto 1fr; gap: 0.4em 1.6em; align-items: center; margin: 1em 0 1.8em; }
-.goal { height: 0.7em; background: var(--wood-raised); border-radius: 1em; overflow: hidden; max-width: 22em; }
+.home-head { display: flex; align-items: center; gap: 1em; flex-wrap: wrap; margin-bottom: 1em; }
+.home-top { display: flex; gap: 1.2em; flex-wrap: wrap; margin: 0.4em 0 1.8em; }
+.card { background: var(--wood-raised); border: 2px solid var(--wood-line); border-radius: 0.6em; padding: 0.9em 1.2em; }
+.practice { display: grid; grid-template-columns: auto 1fr; gap: 0.4em 1.6em; align-items: center; flex: 1 1 22em; }
+.goal { height: 0.7em; background: var(--wood); border-radius: 1em; overflow: hidden; max-width: 22em; }
 .goal > div { height: 100%; background: var(--brass); width: 0; }
 .days { display: flex; gap: 0.3em; align-items: flex-end; height: 2.2em; }
 .days span { width: 0.9em; background: var(--wood-line); border-radius: 0.15em; min-height: 0.2em; }
 .days span.met { background: var(--brass); }
-.songs { list-style: none; margin: 0.6em 0 0; padding: 0; max-width: 46em; }
+/* The last song opened, one press away. */
+.continue { flex: 1 1 18em; display: grid; gap: 0.5em; text-align: left; align-content: center; }
+.continue:hover { border-color: var(--brass); }
+.continue .label { color: var(--brass); font-weight: 700; font-size: 0.8em; text-transform: uppercase; letter-spacing: 0.06em; }
+.continue .name { font-size: 1.4em; font-weight: 700; }
+.songs { list-style: none; margin: 0.6em 0 0; padding: 0; max-width: 62em; }
 .songs button {
-  width: 100%; text-align: left; display: flex; align-items: baseline; gap: 0.8em;
+  width: 100%; text-align: left; display: flex; align-items: center; gap: 0.8em; flex-wrap: wrap;
   border-width: 0 0 2px 0; border-radius: 0; background: none; padding: 0.55em 0.2em; font-size: 1.15em;
 }
 .songs button:focus-visible { outline-offset: 0; }
 .songs li { display: flex; }
-.songs .star { width: auto; flex: none; padding: 0.55em 0.6em; color: var(--bone-dim); }
+.songs .star { width: auto; flex: none; padding: 0.55em 0.6em; color: var(--bone-dim); font-size: 1.3em; }
 .songs .star[aria-pressed="true"] { background: none; color: var(--brass); }
+.songs .song-name { flex: 1 1 10em; display: flex; align-items: baseline; gap: 0.8em; flex-wrap: wrap; }
+/* What a song has, in the same order on every row so the columns line up: filled when present, faint when not. */
+.have { display: flex; gap: 0.35em; flex-wrap: wrap; font-size: 0.7em; }
+.have span { border: 2px solid var(--pearl); color: var(--ink); background: var(--pearl); border-radius: 1em; padding: 0.05em 0.7em; font-weight: 700; }
+.have span.no { background: none; color: var(--bone-dim); border: 2px dashed var(--wood-line); font-weight: 400; opacity: 0.6; }
+.legend { font-size: 0.8em; max-width: 62em; }
 .tag { font-size: 0.66em; color: var(--pearl); border: 1px solid currentColor; border-radius: 1em; padding: 0 0.6em; }
 .tag.busy { color: var(--brass); }
 .tag.bad { color: var(--alert); }
@@ -94,8 +107,23 @@ input[type=text], textarea, select {
 textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", monospace; font-size: 0.85em; line-height: 1.35; }
 
 /* Song */
-.song-head { display: flex; align-items: center; gap: 0.6em; flex-wrap: wrap; padding: 0.8em 2.2em; border-bottom: 2px solid var(--wood-line); }
-.song-head h1 { font-size: 1.6em; margin-right: 0.6em; }
+.song-head { display: flex; align-items: center; gap: 0.6em 1em; flex-wrap: wrap; padding: 0.7em 2.2em; border-bottom: 2px solid var(--wood-line); background: var(--wood-raised); }
+.song-head h1 { font-size: 1.6em; }
+.song-head .fav { background: none; border: 0; font-size: 1.5em; padding: 0 0.2em; color: var(--bone-dim); }
+.song-head .fav[aria-pressed="true"] { color: var(--brass); background: none; }
+/* Segmented switch: one choice of several, the chosen one lit. */
+.seg { display: inline-flex; border: 2px solid var(--wood-line); border-radius: 0.5em; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; }
+.seg button + button { border-left: 2px solid var(--wood-line); }
+.label { color: var(--bone-dim); font-size: 0.85em; }
+/* Edit menu: the rarely used buttons, out of the way. */
+.menu { position: relative; }
+.menu summary { list-style: none; cursor: pointer; background: var(--wood); border: 2px solid var(--wood-line); border-radius: 0.4em; padding: 0.3em 0.8em; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu[open] summary { border-color: var(--bone-dim); }
+.menu-list { position: absolute; right: 0; top: calc(100% + 0.3em); z-index: 5; display: grid; gap: 0.3em; min-width: 14em; background: var(--wood-raised); border: 2px solid var(--wood-line); border-radius: 0.5em; padding: 0.4em; box-shadow: 0 0.5em 1.5em rgba(0, 0, 0, 0.45); }
+.menu-list button { text-align: left; border-color: transparent; }
+.hint { color: var(--bone-dim); font-size: 0.8em; }
 .song-body { display: flex; min-height: 100%; }
 .sheet { flex: 1; padding: 1.2em 2.2em 4em; font-size: calc(1em * var(--sheet-scale, 1)); }
 .sheet .title { display: none; }
@@ -109,6 +137,20 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 .nowchord .now { font-size: 3.2em; font-weight: 700; color: var(--pearl); min-width: 2.5ch; line-height: 1; }
 .nowchord .next { font-size: 1.2em; }
 .find { max-width: 46em; margin-bottom: 1.6em; display: grid; gap: 0.5em; }
+/* Learn */
+.learn section { margin: 2em 0 0; }
+.learn h2 { margin-bottom: 0.2em; }
+.learn h3 { margin: 0 0 0.4em; font-size: 1.05em; color: var(--brass); }
+.learn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5em, 1fr)); gap: 0.8em; margin-top: 0.8em; }
+.learn-card { display: grid; justify-items: center; gap: 0.3em; padding: 0.6em 0.4em 0.7em; border-radius: 0.6em; }
+.learn-card svg { width: 6.5em; height: auto; display: block; }
+.learn-card figure { margin: 0; text-align: center; }
+.learn-card figcaption { color: var(--pearl); font-weight: 700; font-size: 1.2em; }
+.learn-card .tick { font-size: 0.8em; border: 2px dashed var(--wood-line); border-radius: 1em; padding: 0 0.8em; color: var(--bone-dim); }
+.learn-card[aria-pressed="true"] { background: var(--wood-raised); border-color: var(--pearl); color: var(--bone); }
+.learn-card[aria-pressed="true"] .tick { border: 2px solid var(--pearl); background: var(--pearl); color: var(--ink); font-weight: 700; }
+.how-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16em, 1fr)); gap: 1em; margin-top: 0.8em; }
+.how ul { margin: 0; padding-left: 1.1em; display: grid; gap: 0.35em; }
 .drill-pair { display: flex; flex-wrap: wrap; gap: 2.5em; align-items: center; margin: 1.5em 0; }
 .drill-chord { display: grid; gap: 0.6em; justify-items: center; }
 .drill-chord svg { width: 10em; height: auto; display: block; }
@@ -143,10 +185,12 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 .at-highlight * { fill: #b5482f; stroke: #b5482f; }
 
 /* Transport */
-/* Smaller than the page text so the sheet keeps most of the screen. */
-#transport { border-top: 2px solid var(--wood-line); background: var(--wood-raised); padding: 0.35em 2.2em 0.45em; display: grid; gap: 0.35em; font-size: 0.8em; }
-#transport button, #transport select { padding: 0.15em 0.6em; }
-.timeline { position: relative; height: 1.8em; display: flex; align-items: center; gap: 0.8em; }
+/* Smaller than the page text so the sheet keeps most of the screen; the practice tools fold away. */
+#transport { border-top: 2px solid var(--wood-line); background: var(--wood-raised); padding: 0.45em 2.2em 0.55em; display: grid; gap: 0.45em; font-size: 0.85em; }
+#transport button { padding: 0.2em 0.7em; }
+#transport #play { font-size: 1.25em; padding: 0.25em 1.1em; min-width: 6.5em; }
+#tools { border-top: 2px dashed var(--wood-line); padding-top: 0.45em; }
+.timeline { position: relative; height: 2.4em; display: flex; align-items: center; gap: 0.8em; }
 .timeline .time { font-variant-numeric: tabular-nums; min-width: 3.2em; }
 .track { position: relative; flex: 1; height: 100%; }
 .track input { width: 100%; height: 100%; margin: 0; accent-color: var(--pearl); }
@@ -158,7 +202,7 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 .bookmark .n { color: var(--brass); font-weight: 700; margin-right: 0.4em; }
 .bookmark input { width: 9em; border: 0; border-radius: 0; }
 .loopband { position: absolute; top: 15%; height: 70%; background: rgba(214, 169, 78, 0.25); border-left: 4px solid var(--brass); border-right: 4px solid var(--brass); pointer-events: none; }
-#transport .row { gap: 0.5em 1em; }
+#transport .row { gap: 0.5em 1.4em; }
 .group { display: flex; align-items: center; gap: 0.4em; }
 .group .val { font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: center; font-weight: 700; }
 .beat { width: 0.8em; height: 0.8em; border-radius: 50%; background: var(--wood-line); }
@@ -166,6 +210,7 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 
 @media (max-width: 700px) {
   .wrap, .sheet, .song-head, #transport, #status { padding-left: 16px; padding-right: 16px; }
+  .menu-list { right: auto; left: 0; }
   .song-body { flex-direction: column; }
   .rail { position: static; max-height: none; width: auto; grid-template-columns: repeat(auto-fill, minmax(5.6em, 1fr)); border-left: 0; border-top: 2px solid var(--wood-line); }
   kbd { display: none; }
@@ -183,17 +228,24 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
     <span class="time" id="cur">0:00</span>
     <div class="track"><div class="loopband" id="loopband" hidden></div><div id="ticks"></div><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position"></div>
     <span class="time" id="dur">0:00</span>
-    <button id="timer" aria-pressed="false">Timer<kbd>P</kbd></button>
   </div>
   <div class="row">
-    <select id="source" aria-label="What plays"></select>
-    <div class="group"><button id="slower" aria-label="Slower">−</button><span class="val" id="speed">100%</span><button id="faster" aria-label="Faster">+</button><span class="muted">speed</span><kbd>, .</kbd></div>
-    <div class="group"><button id="setA">Loop start<kbd>[</kbd></button><button id="setB">Loop end<kbd>]</kbd></button><button id="loop" aria-pressed="false">Loop<kbd>L</kbd></button><button id="trainer" aria-pressed="false" title="Each pass of the loop plays 5% faster, up to full speed">Speed up<kbd>U</kbd></button></div>
-    <div class="group"><button id="metro" aria-pressed="false">Metronome<kbd>M</kbd></button><button id="bpmDown" aria-label="Slower beat">−</button><span class="val" id="bpm">80</span><button id="bpmUp" aria-label="Faster beat">+</button><span class="beat" id="beat"></span><button id="countin" aria-pressed="false" title="Four clicks at the metronome tempo before playing and before each loop restart">Count-in<kbd>I</kbd></button></div>
-    <div class="group" id="bookmarkRow" hidden>
-      <button id="addBookmark">Bookmark<kbd>B</kbd></button>
-      <div class="bookmarks" id="bookmarks"></div>
-    </div>
+    <div class="seg" id="source" role="group" aria-label="What plays"></div>
+    <div class="group"><span class="label">Speed</span><button id="slower" aria-label="Slower">−</button><span class="val" id="speed">100%</span><button id="faster" aria-label="Faster">+</button></div>
+    <div class="group"><button id="setA">Loop start<kbd>[</kbd></button><button id="setB">Loop end<kbd>]</kbd></button><button id="loop" aria-pressed="false">Loop<kbd>L</kbd></button></div>
+    <span class="spacer"></span>
+    <button id="toolsBtn" aria-expanded="false" aria-controls="tools">Practice tools ▾</button>
+  </div>
+  <div class="row" id="bookmarkRow" hidden>
+    <span class="label">Riffs</span>
+    <div class="bookmarks" id="bookmarks"></div>
+    <button id="addBookmark" title="Mark this spot. Each riff loops to the next one.">+ Riff here<kbd>B</kbd></button>
+  </div>
+  <div class="row" id="tools" hidden>
+    <button id="trainer" aria-pressed="false" title="Each pass of the loop plays 5% faster, up to full speed">Speed trainer<kbd>U</kbd></button>
+    <button id="countin" aria-pressed="false" title="Four clicks at the metronome tempo before playing and before each loop restart">Count-in<kbd>I</kbd></button>
+    <div class="group"><button id="metro" aria-pressed="false">Metronome<kbd>M</kbd></button><button id="bpmDown" aria-label="Slower beat">−</button><span class="val" id="bpm">80</span><button id="bpmUp" aria-label="Faster beat">+</button><span class="label">bpm</span><span class="beat" id="beat"></span></div>
+    <button id="timer" aria-pressed="false" title="Count practice time while you play without the page">Practice timer<kbd>P</kbd></button>
   </div>
 </footer>
 
@@ -205,8 +257,8 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 const GOAL_MINUTES = 15;
 const TAB_EXT = ["gp", "gp3", "gp4", "gp5", "gpx", "musicxml", "xml", "capx"];
 const AUDIO_EXT = ["mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "wav"];
-// The hotkey sits in the label: a separate hint pushed the transport onto a third row.
-const TRACK_LABELS = { "no_guitar.mp3": "Band without guitar (N)", "original": "Full song (O)", "guitar.mp3": "Guitar only (G)" };
+// The song's tracks in the order their buttons show, each with its hotkey.
+const TRACKS = [["original", "Full song", "O"], ["no_guitar.mp3", "Band, no guitar", "N"], ["guitar.mp3", "Guitar only", "G"]];
 
 const $ = (id) => document.getElementById(id);
 const main = $("main");
@@ -264,8 +316,8 @@ async function processingState() {
 /* ---------- Practice log (practice.json on the server) ---------- */
 
 // days: seconds per date; songs: seconds per song; drills: one-minute chord change scores per pair ("C-G": [{date, n}]);
-// favorites: song names. Kept here, not per song, because the page can't delete a file to un-favorite.
-const practice = { days: {}, songs: {}, drills: {}, favorites: [], timerOn: false, dirty: false, loaded: false };
+// favorites: song names; learned: chord names ticked on the Learn screen. Kept here, not per song, because the page can't delete a file to un-favorite.
+const practice = { days: {}, songs: {}, drills: {}, favorites: [], learned: [], timerOn: false, dirty: false, loaded: false };
 const today = () => new Date().toLocaleDateString("en-CA");
 const minutes = (s) => `${Math.floor((s || 0) / 60)} min`;
 async function loadPractice() {
@@ -276,6 +328,7 @@ async function loadPractice() {
     practice.songs = d.songs || {};
     practice.drills = d.drills || {};
     practice.favorites = d.favorites || [];
+    practice.learned = d.learned || [];
   } else if (r.status !== 404) throw new Error(`Couldn't read the practice log: HTTP ${r.status}`);
   practice.loaded = true;
 }
@@ -283,7 +336,7 @@ async function savePractice() {
   if (!practice.dirty) return;
   practice.dirty = false;
   try {
-    await putFile("practice.json", JSON.stringify({ days: practice.days, songs: practice.songs, drills: practice.drills, favorites: practice.favorites }));
+    await putFile("practice.json", JSON.stringify({ days: practice.days, songs: practice.songs, drills: practice.drills, favorites: practice.favorites, learned: practice.learned }));
   } catch (e) {
     practice.dirty = true;
     showStatus(`${e.message}. Practice time is kept on this page and saved on the next try.`, true);
@@ -1017,7 +1070,7 @@ function selectSource(value, keepPlace = false) {
       }, { once: true });
     }
   } else player.kind = null;
-  $("source").value = value;
+  markSource(value);
   syncPlayButton();
   drawLoop();
   renderBookmarks();
@@ -1027,14 +1080,14 @@ function selectSource(value, keepPlace = false) {
   // the detected chords, which are the recording's). Between backing tracks it keeps following.
   else if (keepPlace && current && current.view === "tab" && $("tabhost") && Boolean(tabFollow) !== (player.kind === "audio")) renderSong();
 }
-// Hand focus back to the page: while the list has focus the hotkeys are off (Space would reopen it).
-$("source").addEventListener("change", (e) => { selectSource(e.target.value, true); e.target.blur(); });
-$("source").addEventListener("keydown", (e) => { if (e.key === "Escape") e.target.blur(); });
-// Hotkeys O, N, G: switch to a backing track by its TRACK_LABELS key, keeping place, loop and speed.
+function markSource(value) {
+  for (const b of $("source").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.value === value));
+}
+// Hotkeys O, N, G: switch to a backing track by its TRACKS key, keeping place, loop and speed.
 function pickSource(key) {
-  const opt = [...$("source").options].find((o) => o.textContent === TRACK_LABELS[key]);
-  if (opt) selectSource(opt.value, true);
-  else showStatus(`This song has no "${TRACK_LABELS[key]}" track.`, true);
+  const btn = $("source").querySelector(`button[data-key="${key}"]`);
+  if (btn) selectSource(btn.dataset.value, true);
+  else showStatus(`This song has no "${TRACKS.find((t) => t[0] === key)[1]}" track.`, true);
 }
 
 /* ---------- Bookmarks (songs/<name>/bookmarks.json): jump to a spot, or loop from it to the next one ---------- */
@@ -1044,11 +1097,11 @@ function bookmarkList() { return (current && current.bookmarks) || []; }
 async function saveBookmarks() {
   try {
     await putFile(`songs/${enc(current.name)}/bookmarks.json`, JSON.stringify(current.bookmarks));
-  } catch (e) { showStatus(`${e.message}. The bookmark is kept on this page until the next save works.`, true); }
+  } catch (e) { showStatus(`${e.message}. The riff is kept on this page until the next save works.`, true); }
 }
 
 function addBookmark() {
-  if (player.kind !== "audio" || !current) { showStatus("Bookmarks mark places in a backing track: pick one in the list first."); return; }
+  if (player.kind !== "audio" || !current) { showStatus("Riffs mark spots in a track: pick Full song, Band or Guitar only first."); return; }
   const t = Math.round(audio.currentTime * 10) / 10;
   if (current.bookmarks.some((b) => Math.abs(b.t - t) < 1)) return;
   current.bookmarks.push({ t, name: fmtTime(t) });
@@ -1081,7 +1134,7 @@ function renderBookmarks() {
     const chip = el("span", { class: "bookmark" });
     const label = el("button", { onclick: () => jumpToBookmark(i), title: `Jump to ${fmtTime(b.t)}` }, i < 9 && el("span", { class: "n" }, String(i + 1)), b.name);
     const rename = () => {
-      const input = el("input", { type: "text", "aria-label": "Bookmark name" });
+      const input = el("input", { type: "text", "aria-label": "Riff name" });
       input.value = b.name;
       const done = (save) => {
         if (save && input.value.trim()) { b.name = input.value.trim(); saveBookmarks(); }
@@ -1094,7 +1147,7 @@ function renderBookmarks() {
       input.select();
     };
     chip.append(label,
-      el("button", { onclick: () => loopFromBookmark(i), "aria-label": `Loop from ${b.name} to the next bookmark`, title: "Loop to the next bookmark" }, "⟳"),
+      el("button", { onclick: () => loopFromBookmark(i), "aria-label": `Loop ${b.name}, up to the next riff`, title: "Loop this riff" }, "⟳"),
       el("button", { onclick: rename, "aria-label": `Rename ${b.name}`, title: "Rename" }, "✎"),
       el("button", { onclick: () => { current.bookmarks.splice(i, 1); renderBookmarks(); saveBookmarks(); }, "aria-label": `Delete ${b.name}`, title: "Delete" }, "×"));
     return chip;
@@ -1145,6 +1198,36 @@ let inlineShapes = localStorage.getItem("inlineShapes") === "1";
 // Home list shows only favorites. Per browser too.
 let favoritesOnly = localStorage.getItem("favoritesOnly") === "1";
 
+// What a song folder holds, for the badges: [key, badge, what it means].
+const HAVE = [
+  ["song", "Song", "the original recording"],
+  ["split", "Split", "band-without-guitar and guitar-only tracks"],
+  ["chords", "Chords", "a chord sheet"],
+  ["tab", "Tab", "a Guitar Pro tab"],
+  ["lyrics", "Lyrics", "synced lyrics, so the sheet scrolls with the singing"],
+  ["riffs", "Riffs", "marked riffs to loop"],
+];
+async function songContents(name) {
+  const files = (await listDir(`songs/${enc(name)}/`)).filter((f) => f.type === "file");
+  const has = (n) => files.some((f) => f.name === n);
+  const lrc = files.find((f) => f.name === "lyrics.lrc");
+  return {
+    song: files.some((f) => f.name.startsWith("original.")),
+    split: has("no_guitar.mp3") && has("guitar.mp3"),
+    chords: has("sheet.cho"),
+    tab: files.some((f) => f.name.startsWith("tab.") && TAB_EXT.includes(extOf(f.name))),
+    lyrics: Boolean(lrc && lrc.size > 0),
+    riffs: has("bookmarks.json") ? JSON.parse(await getText(`songs/${enc(name)}/bookmarks.json`)).length : 0,
+  };
+}
+function haveBadges(have) {
+  return el("span", { class: "have" }, HAVE.map(([key, label, what]) => {
+    const n = have[key];
+    const text = key === "riffs" && n ? `${n} ${n === 1 ? "Riff" : "Riffs"}` : label;
+    return el("span", { class: n ? "" : "no", title: `${n ? "Has" : "No"} ${what}` }, text);
+  }));
+}
+
 async function showHome() {
   current = null;
   player.pause();
@@ -1157,9 +1240,15 @@ async function showHome() {
   for (const n of state.busy) names.add(n);
   for (const n of state.bad.keys()) names.add(n);
   const isFav = (n) => practice.favorites.includes(n);
+  const contents = new Map(await Promise.all([...names].map(async (n) => [n, await songContents(n)])));
 
-  const summary = el("div", { class: "practice" });
+  const summary = el("div", { class: "practice card" });
   renderPracticeSummary(summary);
+  const last = localStorage.getItem("lastSong");
+  const resume = last && names.has(last) && el("button", { class: "card continue", onclick: () => (location.hash = `#/song/${enc(last)}`) },
+    el("span", { class: "label" }, "Pick up where you left off"),
+    el("span", { class: "name" }, last),
+    haveBadges(contents.get(last)));
   const list = el("ul", { class: "songs" });
   const noFavorites = el("p", { class: "empty muted" }, "No favorites yet. Press Favorites only (F) to see every song, then V or a star to favorite one.");
   const filterBtn = el("button", { id: "favoritesOnly", "aria-pressed": String(favoritesOnly), onclick: () => {
@@ -1174,10 +1263,12 @@ async function showHome() {
     noFavorites.hidden = sorted.length > 0 || names.size === 0;
     list.replaceChildren(...sorted.map((n) => el("li", {},
       el("button", { class: "song", "data-name": n, onclick: () => (location.hash = `#/song/${enc(n)}`) },
-        el("span", {}, n),
-        practice.songs[n] >= 60 && el("span", { class: "muted" }, minutes(practice.songs[n])),
-        state.busy.has(n) && el("span", { class: "tag busy" }, "splitting guitar out"),
-        state.bad.has(n) && el("span", { class: "tag bad" }, "split failed"),
+        el("span", { class: "song-name" },
+          el("span", {}, n),
+          practice.songs[n] >= 60 && el("span", { class: "muted" }, minutes(practice.songs[n])),
+          state.busy.has(n) && el("span", { class: "tag busy" }, "splitting guitar out"),
+          state.bad.has(n) && el("span", { class: "tag bad" }, "split failed")),
+        haveBadges(contents.get(n)),
       ),
       el("button", { class: "star", "aria-pressed": String(isFav(n)), "aria-label": `Favorite ${n}`, title: "Favorite (V): listed first",
         onclick: (e) => { toggleFavorite(n); drawList(n, e.currentTarget === document.activeElement); } }, isFav(n) ? "★" : "☆"),
@@ -1188,10 +1279,11 @@ async function showHome() {
   drawList(null, false);
   main.replaceChildren(el("div", { class: "wrap" },
     el("div", { class: "home-head" }, el("h1", {}, "Guitar practice"), el("span", { class: "spacer" }),
-      el("button", { onclick: () => (location.hash = "#/drill") }, "Chord changes", el("kbd", {}, "D")),
+      el("button", { onclick: () => (location.hash = "#/learn") }, "Learn chords", el("kbd", {}, "L")),
       el("button", { class: "primary", onclick: () => (location.hash = "#/add") }, "Add a song", el("kbd", {}, "A"))),
-    summary,
+    el("div", { class: "home-top" }, resume, summary),
     el("div", { class: "home-head" }, el("h2", {}, "Songs"), names.size > 0 && filterBtn),
+    names.size > 0 && el("p", { class: "legend muted" }, HAVE.map(([, label, what]) => `${label}: ${what}`).join(" · ")),
     names.size ? [list, noFavorites] : el("p", { class: "empty muted" }, "No songs yet. Add one: paste its chords, add a backing track, a Guitar Pro tab, or all three."),
   ));
   const first = list.querySelector(".song");
@@ -1300,6 +1392,7 @@ async function saveSong(n, sheetText, audioFile, tabFile) {
 
 async function showSong(name) {
   $("transport").hidden = false;
+  localStorage.setItem("lastSong", name);
   main.replaceChildren(el("div", { class: "wrap muted" }, "Loading…"));
   const [files, state] = await Promise.all([listDir(`songs/${enc(name)}/`), processingState()]);
   const fileNames = files.filter((f) => f.type === "file").map((f) => f.name);
@@ -1330,16 +1423,19 @@ async function showSong(name) {
   if (current.lyrics && !current.lyrics.length) current.lyrics = null;
   const lyricsLookedUp = fileNames.includes("lyrics.lrc");
 
-  // What can play: backing tracks first (the band without guitar is the one you play along to), then the tab synth.
+  // What can play: the song's tracks, then the tab's own notes. The band without guitar starts, as the one you play along to.
   const sources = [];
-  for (const key of ["no_guitar.mp3", "original", "guitar.mp3"]) {
+  for (const [key, label, hotkey] of TRACKS) {
     const f = key === "original" ? original : fileNames.includes(key) && key;
-    if (f) sources.push([`/library/songs/${enc(name)}/${enc(f)}`, TRACK_LABELS[key]]);
+    if (f) sources.push({ value: `/library/songs/${enc(name)}/${enc(f)}`, key, label, hotkey });
   }
-  if (current.tabFile) sources.push(["tab", "Tab playback"]);
-  $("source").replaceChildren(...sources.map(([v, l]) => el("option", { value: v }, l)));
-  if (!sources.length) $("source").append(el("option", { value: "" }, "Nothing to play yet"));
-  if (!prev) selectSource(sources.length ? sources[0][0] : "");
+  if (current.tabFile) sources.push({ value: "tab", key: "tab", label: "Tab playback" });
+  $("source").replaceChildren(...(sources.length
+    ? sources.map((s) => el("button", { "data-value": s.value, "data-key": s.key, "aria-pressed": "false", onclick: (e) => { selectSource(s.value, true); e.currentTarget.blur(); } }, s.label, s.hotkey && el("kbd", {}, s.hotkey)))
+    : [el("span", { class: "label", style: "padding:0.2em 0.7em" }, "Nothing to play yet")]));
+  const start = sources.find((s) => s.key === "no_guitar.mp3") || sources[0];
+  if (!prev) selectSource(start ? start.value : "");
+  else markSource(player.kind === "tab" ? "tab" : audio.getAttribute("src") || "");
   renderBookmarks();
 
   renderSong();
@@ -1349,22 +1445,26 @@ async function showSong(name) {
 function renderSong() {
   const c = current;
   const viewBtn = (v, label, key) => el("button", { "aria-pressed": String(c.view === v), onclick: () => { c.view = v; renderSong(); } }, label, el("kbd", {}, key));
+  const fav = practice.favorites.includes(c.name);
+  // Menu items close the menu first, so it isn't left hanging open over the sheet.
+  const menuItem = (label, fn) => el("button", { onclick: (e) => { e.currentTarget.closest("details").open = false; fn(); } }, label);
   const head = el("div", { class: "song-head" },
-    el("button", { onclick: () => (location.hash = ""), "aria-label": "Back to songs" }, "Songs", el("kbd", {}, "Esc")),
+    el("button", { onclick: () => (location.hash = ""), "aria-label": "Back to songs" }, "← Songs", el("kbd", {}, "Esc")),
     el("h1", {}, c.name),
-    el("button", { "aria-pressed": String(practice.favorites.includes(c.name)), onclick: () => { toggleFavorite(c.name); renderSong(); }, title: "Favorites are listed first on the home screen" }, "★ Favorite", el("kbd", {}, "V")),
+    el("button", { class: "fav", "aria-pressed": String(fav), "aria-label": "Favorite", onclick: () => { toggleFavorite(c.name); renderSong(); }, title: "Favorite (V): listed first on the home screen" }, fav ? "★" : "☆"),
     practice.songs[c.name] >= 60 && el("span", { class: "muted", title: "Time practiced on this song" }, minutes(practice.songs[c.name])),
-    viewBtn("chords", "Chords", "C"),
-    c.tabFile && viewBtn("tab", "Tab", "T"),
     el("span", { class: "spacer" }),
+    c.tabFile && el("div", { class: "seg", role: "group", "aria-label": "Show" }, viewBtn("chords", "Chords", "C"), viewBtn("tab", "Tab", "T")),
     c.view === "chords" && c.sheetText && [
-      el("div", { class: "group" }, el("button", { onclick: () => transpose(-1), "aria-label": "Key down" }, "−"), el("span", { class: "val" }, c.transpose > 0 ? `+${c.transpose}` : String(c.transpose)), el("button", { onclick: () => transpose(1), "aria-label": "Key up" }, "+"), el("span", { class: "muted" }, "key")),
-      el("div", { class: "group" }, el("button", { onclick: () => zoom(-0.1), "aria-label": "Smaller text" }, "A−"), el("button", { onclick: () => zoom(0.1), "aria-label": "Bigger text" }, "A+")),
+      el("div", { class: "group" }, el("span", { class: "label" }, "Key"), el("button", { onclick: () => transpose(-1), "aria-label": "Key down" }, "−"), el("span", { class: "val" }, c.transpose > 0 ? `+${c.transpose}` : String(c.transpose)), el("button", { onclick: () => transpose(1), "aria-label": "Key up" }, "+")),
+      el("div", { class: "group" }, el("span", { class: "label" }, "Text"), el("button", { onclick: () => zoom(-0.1), "aria-label": "Smaller text" }, "A−"), el("button", { onclick: () => zoom(0.1), "aria-label": "Bigger text" }, "A+")),
+      el("button", { "aria-pressed": String(inlineShapes), onclick: toggleShapes, title: "Draw each chord's finger shape on the sheet, over its name" }, "Shapes", el("kbd", {}, "H")),
     ],
-    c.view === "chords" && c.sheetText && el("button", { "aria-pressed": String(inlineShapes), onclick: toggleShapes, title: "Draw each chord's finger shape on the sheet, over its name" }, "Shapes", el("kbd", {}, "H")),
-    c.view === "chords" && el("button", { onclick: editSheet }, c.sheetText ? "Edit chords" : "Add chords", el("kbd", {}, "E")),
-    el("button", { onclick: () => pickAndUpload("audio") }, "Add track"),
-    el("button", { onclick: () => pickAndUpload("tab") }, "Add tab"),
+    el("details", { class: "menu" }, el("summary", {}, "Edit ▾"),
+      el("div", { class: "menu-list" },
+        menuItem(c.sheetText ? "Edit chords (E)" : "Add chords (E)", () => { c.view = "chords"; editSheet(); }),
+        menuItem(c.hasAudio ? "Replace the song file" : "Add the song file", () => pickAndUpload("audio")),
+        menuItem(c.tabFile ? "Replace the tab" : "Add a tab", () => pickAndUpload("tab")))),
   );
   const notes = [
     c.busy && el("p", { class: "muted" }, "Splitting the guitar out of the backing track and detecting its chords. A 4-minute song takes about 3 minutes; reload then."),
@@ -1379,14 +1479,14 @@ function renderSong() {
     const banner = following && c.detected && el("div", { class: "nowchord", "aria-live": "polite" },
       el("span", { class: "now", id: "nowChord" }, "–"),
       el("span", { class: "next muted", id: "nextChord" }, ""),
-      el("span", { class: "muted" }, "Bar off? Press", el("kbd", {}, "S"), "on the first beat of a bar."),
+      el("span", { class: "hint" }, "Bar off? Press", el("kbd", {}, "S"), " on its first beat."),
       el("button", { id: "clearTabTaps", hidden: !Object.keys(c.tabSync.taps).length, onclick: clearTabTaps }, "Clear pins"));
     const how = player.kind === "tab"
-      ? el("p", { class: "muted" }, "Tab playback: the computer plays the notes in this tab. Pick a backing track (O, N or G) to hear the band and have the tab follow it.")
-      : following && el("p", { class: "muted" }, "The tab follows the backing track. Tab playback in the list plays the notes alone, at any speed.");
+      ? el("p", { class: "hint" }, "Playing the tab's notes. Pick Full song, Band or Guitar only below to play along with the recording.")
+      : following && el("p", { class: "hint" }, "The tab follows the recording. Tab playback below plays just the tab's notes.");
     const rail = el("aside", { class: "rail", "aria-label": "Chord shapes" }, [...songChords(c)].map(diagram));
     body = el("div", { class: "song-body" },
-      el("div", { class: "tab-col" }, notes, banner, how, el("label", { id: "tabtrackrow", class: "row", hidden: true }, "Track ", track), el("div", { class: "tab-paper", id: "tabhost" })),
+      el("div", { class: "tab-col" }, notes, banner, how, el("label", { id: "tabtrackrow", class: "row", hidden: true }, el("span", { class: "label" }, "Part"), track), el("div", { class: "tab-paper", id: "tabhost" })),
       rail.childElementCount ? rail : null);
   } else {
     const sheet = el("div", { class: "sheet", style: `--sheet-scale:${c.scale}` }, notes);
@@ -1395,8 +1495,8 @@ function renderSong() {
       lastShownChord = -1;
       sheet.append(el("div", { class: "nowchord", "aria-live": "polite" },
         el("span", { class: "now", id: "nowChord" }, "–"),
-        el("span", { class: "next muted", id: "nextChord" }, "Play the backing track to follow the chords"),
-        c.sheetText && el("span", { class: "muted" }, "Line off? Press", el("kbd", {}, "S"), "as the next line starts, or click a line."),
+        el("span", { class: "next muted", id: "nextChord" }, "Press Play: the sheet follows the song"),
+        c.sheetText && el("span", { class: "hint" }, "Line off? Press", el("kbd", {}, "S"), " as the next line starts, or click it."),
         el("button", { id: "clearTaps", hidden: !Object.keys(c.sync.taps).length, onclick: clearTaps }, "Clear taps"),
         el("button", { id: "resumeFollow", class: "primary", hidden: true, onclick: resumeFollow, title: "You scrolled, so the sheet stopped moving. This brings it back to the line being played." }, "Follow", el("kbd", {}, "F"))));
     }
@@ -1620,6 +1720,109 @@ async function saveTabSync() {
   } catch (e) { showStatus(`Couldn't save the pins: ${e.message}`, true); }
 }
 
+/* ---------- Learn: the chords your songs use, a chord library, and how to read diagrams and tab ---------- */
+
+const LIBRARY = [
+  ["First chords", "The open chords most songs are made of. Learn these first.", ["E", "Em", "A", "Am", "D", "Dm", "G", "C"]],
+  ["Next steps", "Sevenths and easy colours: the same shapes with a finger moved.", ["A7", "B7", "C7", "D7", "E7", "G7", "Asus2", "Dsus2", "Dsus4", "Cadd9", "Fmaj7"]],
+  ["Power chords", "Two or three strings, the sound of rock rhythm guitar. One shape, moved along the neck.", ["E5", "F5", "G5", "A5", "B5", "C5", "D5"]],
+  ["Barre chords", "One finger across the strings. Hard at first; F is the classic hurdle.", ["F", "Bm", "B", "F#m", "Bb", "Cm", "C#m", "G#m"]],
+];
+
+// Chord names in every song's sheet, as written (no key change): {chord: [song names]}.
+async function chordsInSongs() {
+  const songs = (await listDir("songs/")).filter((s) => s.type === "directory").map((s) => s.name);
+  const uses = {};
+  await Promise.all(songs.map(async (n) => {
+    const files = await listDir(`songs/${enc(n)}/`);
+    if (!files.some((f) => f.name === "sheet.cho")) return;
+    const song = new ChordSheetJS.ChordProParser().parse(await getText(`songs/${enc(n)}/sheet.cho`));
+    const seen = new Set();
+    for (const line of song.lines) for (const item of line.items) if (item.chords && fingering(item.chords)) seen.add(item.chords);
+    for (const c of seen) (uses[c] = uses[c] || []).push(n);
+  }));
+  return uses;
+}
+
+function toggleLearned(name) {
+  practice.learned = practice.learned.includes(name) ? practice.learned.filter((c) => c !== name) : [...practice.learned, name];
+  practice.dirty = true;
+  savePractice();
+}
+
+// A chord card: its diagram, a line under it, and a tick for "I know this one". The whole card is the button.
+function learnCard(name, note) {
+  const known = practice.learned.includes(name);
+  return el("button", { class: "learn-card", "aria-pressed": String(known), title: known ? "Learned. Press to untick." : "Press when you can play it cleanly",
+    onclick: (e) => { toggleLearned(name); e.currentTarget.replaceWith(learnCard(name, note)); document.querySelector(`.learn-card[data-chord="${CSS.escape(name)}"]`)?.focus(); updateLearnSummary(); },
+    "data-chord": name },
+  diagram(name), note && el("span", { class: "muted" }, note), el("span", { class: "tick" }, known ? "✓ Learned" : "Mark learned"));
+}
+
+let learnUses = {};
+function updateLearnSummary() {
+  const box = $("learnSummary");
+  if (!box) return;
+  const ranked = Object.entries(learnUses).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+  const known = ranked.filter(([c]) => practice.learned.includes(c)).length;
+  const next = ranked.find(([c]) => !practice.learned.includes(c));
+  // A song is ready when every chord on its sheet is ticked.
+  const songs = [...new Set(ranked.flatMap(([, s]) => s))];
+  const ready = songs.filter((song) => ranked.every(([c, s]) => !s.includes(song) || practice.learned.includes(c)));
+  box.replaceChildren(
+    el("strong", {}, `You know ${known} of the ${ranked.length} chords in your songs.`),
+    songs.length > 0 && el("span", {}, ` Songs you know every chord of: ${ready.length ? ready.sort().join(", ") : "none yet"}.`),
+    next && el("span", {}, ` Learn ${next[0]} next: it's in ${next[1].length} ${next[1].length === 1 ? "song" : "songs"}.`));
+}
+
+async function showLearn() {
+  current = null;
+  player.pause();
+  destroyTab();
+  selectSource("");
+  $("transport").hidden = true;
+  main.replaceChildren(el("div", { class: "wrap muted" }, "Loading chords…"));
+  learnUses = await chordsInSongs();
+  const ranked = Object.entries(learnUses).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+  main.replaceChildren(el("div", { class: "wrap learn" },
+    el("div", { class: "home-head" }, el("h1", {}, "Learn chords"), el("span", { class: "spacer" }),
+      el("button", { class: "primary", onclick: () => (location.hash = "#/drill") }, "One-minute changes", el("kbd", {}, "D")),
+      el("button", { onclick: () => (location.hash = "") }, "Songs", el("kbd", {}, "Esc"))),
+    el("p", { class: "card", id: "learnSummary" }),
+    el("section", {},
+      el("h2", {}, "Chords in your songs"),
+      el("p", { class: "muted" }, "Most used first. Tick each one when you can play it cleanly; the summary above tells you what to learn next."),
+      ranked.length
+        ? el("div", { class: "learn-grid" }, ranked.map(([c, songs]) => learnCard(c, `${songs.length} ${songs.length === 1 ? "song" : "songs"}`)))
+        : el("p", { class: "muted" }, "No chord sheets yet. Add a song with chords and its chords show up here.")),
+    LIBRARY.map(([title, about, chords]) => el("section", {},
+      el("h2", {}, title), el("p", { class: "muted" }, about),
+      el("div", { class: "learn-grid" }, chords.map((c) => learnCard(c))))),
+    el("section", { class: "how" },
+      el("h2", {}, "How to read them"),
+      el("div", { class: "how-grid" },
+        el("div", { class: "card" }, el("h3", {}, "A chord diagram"),
+          el("ul", {},
+            el("li", {}, "You're looking at the neck head-on: the low E string is on the left, the high e on the right."),
+            el("li", {}, "The thick bar at the top is the nut. \"3fr\" beside it means the top row is the 3rd fret."),
+            el("li", {}, "A dot is where a finger presses; its number says which finger (1 index, 2 middle, 3 ring, 4 little)."),
+            el("li", {}, "○ above a string: play it open. × : don't play it. A long bar: one finger presses all those strings."))),
+        el("div", { class: "card" }, el("h3", {}, "Tab"),
+          el("ul", {},
+            el("li", {}, "Six lines are the six strings, with the high e on top (the opposite of a diagram)."),
+            el("li", {}, "A number is the fret to press on that line's string; 0 is the open string."),
+            el("li", {}, "Read left to right. Numbers stacked straight up and down are played together, as a chord."),
+            el("li", {}, "h hammer-on, p pull-off, / and \\ slide, b bend, ~ vibrato, x a muted hit."))),
+        el("div", { class: "card" }, el("h3", {}, "A chord sheet"),
+          el("ul", {},
+            el("li", {}, "The chord name sits over the word where you change to it."),
+            el("li", {}, "Keep strumming that chord until the next name comes along."),
+            el("li", {}, "Capo 2 on the first line: put a capo on the 2nd fret and play the shapes as written."),
+            el("li", {}, "On a song, Shapes (H) draws every chord's diagram right on the sheet.")))))));
+  updateLearnSummary();
+  main.querySelector(".learn-card")?.focus();
+}
+
 /* ---------- One-minute chord changes: switch between two chords for a minute and count the changes ---------- */
 
 const DRILL_CHORDS = ["A", "Am", "C", "D", "Dm", "E", "Em", "F", "G", "A7", "B7", "C7", "D7", "E7", "G7", "Cadd9", "Fmaj7"];
@@ -1655,7 +1858,7 @@ function renderDrill() {
     : el("button", { class: "primary", onclick: startDrill, disabled: drill.running }, drill.running ? "Go" : "Start the minute", el("kbd", {}, "S"));
   main.replaceChildren(el("div", { class: "wrap drill" },
     el("div", { class: "home-head" }, el("h1", {}, "One-minute chord changes"), el("span", { class: "spacer" }),
-      el("button", { onclick: () => (location.hash = "") }, "Songs", el("kbd", {}, "Esc"))),
+      el("button", { onclick: () => (location.hash = "#/learn") }, "Learn chords", el("kbd", {}, "Esc"))),
     el("p", { class: "muted" }, "Strum each chord once and switch, for one minute. Tap Space or the pedal at every change, or set the count at the end."),
     el("div", { class: "drill-pair" },
       el("div", { class: "drill-chord" }, pick("a"), diagram(drill.a)),
@@ -1715,8 +1918,9 @@ document.addEventListener("keydown", (e) => {
     if (k === "s" || (k === " " && !drill.running && !drill.done)) { startDrill(); e.preventDefault(); return; }
   }
   if (k === "d" && !current && !onDrill && !location.hash.startsWith("#/add")) { location.hash = "#/drill"; e.preventDefault(); return; }
+  if (k === "l" && !current && !onDrill && !location.hash.startsWith("#/add")) { location.hash = "#/learn"; e.preventDefault(); return; }
   if (k === "a" && !current && !onDrill && !location.hash.startsWith("#/add")) { location.hash = "#/add"; e.preventDefault(); return; }
-  if (k === "Escape") { if (main.querySelector("textarea")) renderSong(); else location.hash = ""; e.preventDefault(); return; }
+  if (k === "Escape") { if (main.querySelector("textarea")) renderSong(); else location.hash = onDrill ? "#/learn" : ""; e.preventDefault(); return; }
   if (k === "p") { practice.timerOn = !practice.timerOn; $("timer").setAttribute("aria-pressed", String(practice.timerOn)); return; }
   if (!inSong) {
     if (k === "ArrowDown" || k === "ArrowUp") {
@@ -1779,6 +1983,17 @@ $("countin").addEventListener("click", () => player.setCountIn(!player.countIn))
 $("metro").addEventListener("click", () => metro.toggle());
 $("bpmDown").addEventListener("click", () => metro.setBpm(metro.bpm - 2));
 $("bpmUp").addEventListener("click", () => metro.setBpm(metro.bpm + 2));
+// A click anywhere else closes an open Edit menu.
+document.addEventListener("click", (e) => { for (const m of document.querySelectorAll("details.menu[open]")) if (!m.contains(e.target)) m.open = false; });
+// The drawer stays as it was left, per browser.
+function setTools(open) {
+  $("tools").hidden = !open;
+  $("toolsBtn").setAttribute("aria-expanded", String(open));
+  $("toolsBtn").textContent = open ? "Practice tools ▴" : "Practice tools ▾";
+  localStorage.setItem("toolsOpen", open ? "1" : "0");
+}
+setTools(localStorage.getItem("toolsOpen") === "1");
+$("toolsBtn").addEventListener("click", () => setTools($("tools").hidden));
 $("timer").addEventListener("click", () => { practice.timerOn = !practice.timerOn; $("timer").setAttribute("aria-pressed", String(practice.timerOn)); });
 
 async function route() {
@@ -1787,6 +2002,7 @@ async function route() {
     const h = decodeURIComponent(location.hash.slice(1));
     if (h === "/add") showAdd();
     else if (h === "/drill") showDrill();
+    else if (h === "/learn") await showLearn();
     else if (h.startsWith("/song/")) await showSong(h.slice(6));
     else await showHome();
   } catch (e) { showStatus(e.message, true); }
