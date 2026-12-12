@@ -105,6 +105,12 @@ class VersionsTest(unittest.TestCase):
         with self.assertRaises(s.ImportFailed):
             s.versions("  ", fetch=fetched(""))
 
+    def test_no_results_is_an_empty_list(self):
+        def not_found(url):
+            raise s.NotFound("The site answered HTTP 404 for that link.")
+
+        self.assertEqual(s.versions("Nothing Like It", fetch=not_found), [])
+
 
 class LyricsTest(unittest.TestCase):
     def test_only_synced_lyrics_of_the_same_length(self):

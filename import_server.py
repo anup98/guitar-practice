@@ -39,6 +39,10 @@ class ImportFailed(Exception):
     """A failure to show the user as is."""
 
 
+class NotFound(ImportFailed):
+    """The site answered 404."""
+
+
 def ultimate_guitar(page: str) -> dict:
     m = re.search(r'class="js-store" data-content="([^"]*)"', page)
     if not m:
@@ -106,7 +110,7 @@ def fetch_page(url: str) -> str:
         with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
             body = resp.read(MAX_BYTES + 1)
     except urllib.error.HTTPError as e:
-        raise ImportFailed(f"The site answered HTTP {e.code} for that link.")
+        raise (NotFound if e.code == 404 else ImportFailed)(f"The site answered HTTP {e.code} for that link.")
     except (urllib.error.URLError, TimeoutError) as e:
         raise ImportFailed(f"Couldn't reach the site: {getattr(e, 'reason', e)}")
     if len(body) > MAX_BYTES:
@@ -123,7 +127,10 @@ def versions(title: str, fetch=None) -> list[dict]:
     artist. Pro and Official versions are left out: their files need a signed-in account."""
     if not title.strip():
         raise ImportFailed("Need the song's title to look for versions.")
-    page = (fetch or fetch_page)(UG_SEARCH + urllib.parse.urlencode({"search_type": "title", "value": title}))
+    try:
+        page = (fetch or fetch_page)(UG_SEARCH + urllib.parse.urlencode({"search_type": "title", "value": title}))
+    except NotFound:  # Ultimate Guitar answers a search with no results with 404
+        return []
     m = re.search(r'class="js-store" data-content="([^"]*)"', page)
     if not m:
         raise ImportFailed("Ultimate Guitar changed its search page: no results found.")
