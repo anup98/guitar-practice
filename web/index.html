@@ -886,6 +886,8 @@ function selectSource(value, keepPlace = false) {
   syncPlayButton();
   drawLoop();
   renderBookmarks();
+  // The tab's synth only exists while the tab is on screen; without this, Play does nothing in the chords view.
+  if (value === "tab" && current && current.view !== "tab") { current.view = "tab"; renderSong(); }
 }
 // Hand focus back to the page: while the list has focus the hotkeys are off (Space would reopen it).
 $("source").addEventListener("change", (e) => { selectSource(e.target.value, true); e.target.blur(); });
