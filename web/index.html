@@ -277,8 +277,8 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
   </div>
   <div class="row">
     <div class="seg" id="source" role="group" aria-label="What plays"></div>
-    <div class="group"><span class="label">Speed</span><button id="slower" aria-label="Slower">−</button><span class="val" id="speed">100%</span><button id="faster" aria-label="Faster">+</button></div>
-    <label class="group" title="Every track and the tab play at the same level; this sets how loud"><span class="label">Volume</span><input type="range" id="volume" min="0" max="100" step="5"><span class="val" id="volumeVal"></span></label>
+    <div class="group"><span class="label">Speed</span><button id="slower" aria-label="Slower">−<kbd>,</kbd></button><span class="val" id="speed">100%</span><button id="faster" aria-label="Faster">+<kbd>.</kbd></button></div>
+    <label class="group" title="Every track and the tab play at the same level; this sets how loud"><span class="label">Volume</span><kbd>;</kbd><input type="range" id="volume" min="0" max="100" step="5"><kbd>'</kbd><span class="val" id="volumeVal"></span></label>
     <div class="group"><button id="setA">Loop start<kbd>[</kbd></button><button id="setB">Loop end<kbd>]</kbd></button><button id="loop" aria-pressed="false">Loop<kbd>L</kbd></button></div>
     <span class="spacer"></span>
     <button id="toolsBtn" aria-expanded="false" aria-controls="tools">Practice tools ▾</button>
@@ -291,7 +291,7 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
   <div class="row" id="tools" hidden>
     <button id="trainer" aria-pressed="false" title="Each pass of the loop plays 5% faster, up to full speed">Speed trainer<kbd>U</kbd></button>
     <button id="countin" aria-pressed="false" title="Four clicks at the metronome tempo before playing and before each loop restart">Count-in<kbd>I</kbd></button>
-    <div class="group"><button id="metro" aria-pressed="false">Metronome<kbd>M</kbd></button><button id="bpmDown" aria-label="Slower beat">−</button><span class="val" id="bpm">80</span><button id="bpmUp" aria-label="Faster beat">+</button><span class="label">bpm</span><span class="beat" id="beat"></span></div>
+    <div class="group"><button id="metro" aria-pressed="false">Metronome<kbd>M</kbd></button><button id="bpmDown" aria-label="Slower beat">−<kbd>-</kbd></button><span class="val" id="bpm">80</span><button id="bpmUp" aria-label="Faster beat">+<kbd>=</kbd></button><span class="label">bpm</span><span class="beat" id="beat"></span></div>
     <button id="timer" aria-pressed="false" title="Count practice time while you play without the page">Practice timer<kbd>P</kbd></button>
   </div>
 </footer>
@@ -1256,11 +1256,11 @@ function selectSource(value, keepPlace = false) {
 function markSource(value) {
   for (const b of $("source").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.value === value));
 }
-// Hotkeys O, N, G: switch to a backing track by its TRACKS key, keeping place, loop and speed.
+// Hotkeys O, N, G, Y: switch to a backing track by its TRACKS key, or to "tab", keeping place, loop and speed.
 function pickSource(key) {
   const btn = $("source").querySelector(`button[data-key="${key}"]`);
   if (btn) selectSource(btn.dataset.value, true);
-  else showStatus(`This song has no "${TRACKS.find((t) => t[0] === key)[1]}" track.`, true);
+  else showStatus(key === "tab" ? "This song has no tab to play." : `This song has no "${TRACKS.find((t) => t[0] === key)[1]}" track.`, true);
 }
 
 /* ---------- Bookmarks (songs/<name>/bookmarks.json): jump to a spot, or loop from it to the next one ---------- */
@@ -1724,7 +1724,7 @@ async function showSong(name) {
     const f = key === "original" ? original : fileNames.includes(key) && key;
     if (f) sources.push({ value: `/library/songs/${enc(name)}/${enc(f)}`, key, label, hotkey });
   }
-  if (current.tabFile) sources.push({ value: "tab", key: "tab", label: "Tab playback" });
+  if (current.tabFile) sources.push({ value: "tab", key: "tab", label: "Tab playback", hotkey: "Y" });
   $("source").replaceChildren(...(sources.length
     ? sources.map((s) => el("button", { "data-value": s.value, "data-key": s.key, "aria-pressed": "false", onclick: (e) => { selectSource(s.value, true); e.currentTarget.blur(); } }, s.label, s.hotkey && el("kbd", {}, s.hotkey)))
     : [el("span", { class: "label", style: "padding:0.2em 0.7em" }, "Nothing to play yet")]));
@@ -2462,6 +2462,9 @@ document.addEventListener("keydown", (e) => {
     o: () => pickSource("original"),
     n: () => pickSource("no_guitar.mp3"),
     g: () => pickSource("guitar.mp3"),
+    y: () => pickSource("tab"),
+    ";": () => setVolume(Math.round(player.volume * 20 - 1) / 20),
+    "'": () => setVolume(Math.round(player.volume * 20 + 1) / 20),
     b: () => addBookmark(),
     s: () => (current.view === "tab" ? tapTabBar() : tapNextLine()),
     f: () => resumeFollow(),
