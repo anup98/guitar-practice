@@ -74,7 +74,10 @@ h2 { font-size: 1.25em; }
 .days span { width: 0.9em; background: var(--wood-line); border-radius: 0.15em; min-height: 0.2em; }
 .days span.met { background: var(--brass); }
 /* The last song opened, one press away. */
-.continue { flex: 1 1 18em; display: grid; gap: 0.5em; text-align: left; align-content: center; }
+/* Foundations: what to learn next, before the songs that use it. */
+.foundation { flex: 1 1 24em; display: grid; gap: 0.8em; align-content: center; }
+.foundation p { margin: 0; }
+.continue { flex: 1 1 18em; max-width: 40em; margin-bottom: 1em; display: grid; gap: 0.5em; text-align: left; align-content: center; }
 .continue:hover { border-color: var(--brass); }
 .continue .label { color: var(--brass); font-weight: 700; font-size: 0.8em; text-transform: uppercase; letter-spacing: 0.06em; }
 .continue .name { font-size: 1.4em; font-weight: 700; }
@@ -1537,6 +1540,14 @@ async function showHome() {
   const unreadable = [...contents].filter(([, c]) => c.sheetError).map(([n]) => n);
   if (unreadable.length) showStatus(`The chosen chord sheet can't be read for ${unreadable.join(", ")}; pick another version on the song.`, true);
 
+  learnUses = {};
+  for (const [n, c] of contents) for (const ch of c.playChords) (learnUses[ch] = learnUses[ch] || []).push(n);
+  const ready = (n) => knowsEveryChord(contents.get(n));
+  // Up to three chords still to learn for a song, shown on its row.
+  const toLearn = (n) => {
+    const left = contents.get(n).playChords.filter((c) => !practice.learned.includes(c)).sort(byEase);
+    return left.length > 0 && `learn ${left.slice(0, 3).join(", ")}${left.length > 3 ? ` +${left.length - 3}` : ""}`;
+  };
   const summary = el("div", { class: "practice card" });
   renderPracticeSummary(summary);
   const last = localStorage.getItem("lastSong");
@@ -1562,7 +1573,7 @@ async function showHome() {
   const score = (n) => contents.get(n).difficulty?.score ?? Infinity;
   // Redrawn in place when a star or the filter is toggled, so the list re-sorts without reloading; focus stays on that song.
   const drawList = (focusName, focusStar) => {
-    const sorted = [...names].filter((n) => !favoritesOnly || isFav(n)).sort((a, b) => isFav(b) - isFav(a) || (easiestFirst && score(a) - score(b)) || a.localeCompare(b));
+    const sorted = [...names].filter((n) => !favoritesOnly || isFav(n)).sort((a, b) => isFav(b) - isFav(a) || ready(b) - ready(a) || (easiestFirst && score(a) - score(b)) || a.localeCompare(b));
     noFavorites.hidden = sorted.length > 0 || names.size === 0;
     list.replaceChildren(...sorted.map((n) => el("li", {},
       el("button", { class: "song", "data-name": n, onclick: () => (location.hash = `#/song/${enc(n)}`) },
@@ -1570,6 +1581,7 @@ async function showHome() {
           el("span", {}, n),
           contents.get(n).difficulty && tierTag(contents.get(n).difficulty.tier, songWhy(contents.get(n).difficulty)),
           contents.get(n).capo > 0 && capoTag(contents.get(n).capo),
+          ready(n) ? el("span", { class: "tag", title: "You've ticked every chord in it" }, "✓ ready") : toLearn(n) && el("span", { class: "muted" }, toLearn(n)),
           practice.songs[n] >= 60 && el("span", { class: "muted" }, minutes(practice.songs[n])),
           state.busy.has(n) && el("span", { class: "tag busy" }, "splitting guitar out"),
           state.bad.has(n) && el("span", { class: "tag bad" }, "split failed")),
@@ -1584,15 +1596,23 @@ async function showHome() {
   drawList(null, false);
   main.replaceChildren(el("div", { class: "wrap" },
     el("div", { class: "home-head" }, el("h1", {}, "Guitar practice"), el("span", { class: "spacer" }),
-      el("button", { onclick: () => (location.hash = "#/learn") }, "Learn chords", el("kbd", {}, "L")),
-      el("button", { class: "primary", onclick: () => (location.hash = "#/add") }, "Add a song", el("kbd", {}, "A"))),
-    el("div", { class: "home-top" }, resume, summary),
-    el("div", { class: "home-head" }, el("h2", {}, "Songs"), names.size > 0 && [filterBtn, sortBtn]),
+      el("button", { onclick: () => (location.hash = "#/add") }, "Add a song", el("kbd", {}, "A"))),
+    el("h2", {}, "1. Foundations"),
+    el("div", { class: "home-top" },
+      el("div", { class: "card foundation" },
+        el("p", { id: "learnSummary" }),
+        el("div", { class: "row" },
+          el("button", { class: "primary", id: "learnBtn", onclick: () => (location.hash = "#/learn") }, "Learn chords", el("kbd", {}, "L")),
+          el("button", { onclick: () => (location.hash = "#/drill") }, "One-minute changes", el("kbd", {}, "D")))),
+      summary),
+    el("div", { class: "home-head" }, el("h2", {}, "2. Play songs"), names.size > 0 && [filterBtn, sortBtn]),
+    names.size > 0 && el("p", { class: "muted" }, "Songs that use only chords you know come first."),
+    resume,
     names.size > 0 && el("p", { class: "legend muted" }, HAVE.map(([, label, what]) => `${label}: ${what}`).join(" · ")),
     names.size ? [list, noFavorites] : el("p", { class: "empty muted" }, "No songs yet. Add one: paste its chords, add a backing track, a Guitar Pro tab, or all three."),
   ));
-  const first = list.querySelector(".song");
-  if (first) first.focus();
+  updateLearnSummary();
+  $("learnBtn").focus();
 }
 
 function showAdd() {
@@ -2227,6 +2247,9 @@ async function chordsInSongs() {
   return { uses, songs };
 }
 
+// True when you've ticked every chord a song needs. A song with no chords to read is never ready.
+const knowsEveryChord = (s) => s.playChords.length > 0 && s.playChords.every((c) => practice.learned.includes(c));
+
 // "Easy" etc. as a small coloured tag.
 const tierTag = (tier, title) => el("span", { class: `tier ${tier.toLowerCase()}`, title }, tier);
 const songWhy = (d) => `Hardest chord ${d.hardest} · ${d.count} chords${d.pace ? ` · ${Math.round(d.pace)} changes a minute` : ""}`;
@@ -2363,7 +2386,7 @@ async function showLearn() {
       el("ol", { class: "rank" }, rankedSongs.map(([n, s]) => el("li", {},
         el("button", { onclick: () => (location.hash = `#/song/${enc(n)}`) },
           el("span", { class: "rank-name" }, n), tierTag(s.difficulty.tier, ""),
-          s.playChords.every((c) => practice.learned.includes(c)) && el("span", { class: "tag" }, "✓ you know every chord"),
+          knowsEveryChord(s) && el("span", { class: "tag" }, "✓ you know every chord"),
           el("span", { class: "muted rank-why" }, songWhy(s.difficulty))))))),
     el("section", { class: "how" },
       el("h2", {}, "How to read tab and chord sheets"),
