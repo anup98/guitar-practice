@@ -1047,10 +1047,24 @@ function clearTaps() {
 function tapNextLine() {
   const f = current && current.follow;
   if (!f || player.kind !== "audio") { showStatus("Play the song's track first, then press S as each line starts.", true); return; }
-  const row = f.shown >= 0 ? f.els[f.shown].closest(".row") : null;
-  const next = f.els.findIndex((e, i) => i > f.shown && e.closest(".row") !== row);
-  if (next < 0) return;
-  tapSheet(next, audio.currentTime);
+  // The lit line from the times, not f.shown: right after a pin, f.shown is unset until the next tick.
+  const now = audio.currentTime;
+  const lit = f.times.findLastIndex((t) => t <= now);
+  const line = f.lines.findLastIndex((l) => l.first <= lit);
+  if (line + 1 >= f.lines.length) return;
+  tapSheet(f.lines[line + 1].first, now);
+}
+
+// W, for when the sheet runs ahead: the line before the lit one is the one playing now. Each press steps back a line;
+// tapSheet drops the pin the last press made, since it now lies after this one.
+function tapPrevLine() {
+  const f = current && current.follow;
+  if (!f || player.kind !== "audio") { showStatus("Play the song's track first, then press W when the sheet is ahead.", true); return; }
+  const now = audio.currentTime;
+  const lit = f.times.findLastIndex((t) => t <= now);
+  const line = f.lines.findLastIndex((l) => l.first <= lit);
+  if (line <= 0) { showStatus("The first line is already lit.", true); return; }
+  tapSheet(f.lines[line - 1].first, now);
 }
 
 function setupFollow(holder) {
@@ -1801,7 +1815,7 @@ function renderSong() {
     const banner = following && c.detected && el("div", { class: "nowchord", "aria-live": "polite" },
       el("span", { class: "now", id: "nowChord", hidden: !c.showDetected }, "–"),
       el("span", { class: "next muted", id: "nextChord", hidden: !c.showDetected }, ""),
-      el("span", { class: "hint" }, "Bar off? Press", el("kbd", {}, "S"), " on its first beat."),
+      el("span", { class: "hint" }, "Behind? Press", el("kbd", {}, "S"), " on a bar's first beat. Ahead? Press", el("kbd", {}, "W"), " to step back a bar."),
       el("button", { id: "clearTabTaps", hidden: !Object.keys(c.tabSync.taps).length, onclick: clearTabTaps }, "Clear pins"));
     const how = player.kind === "tab"
       ? el("p", { class: "hint" }, "Playing the tab's notes. Pick Full song, Band or Guitar only below to play along with the recording.")
@@ -1820,7 +1834,7 @@ function renderSong() {
         el("span", { class: "now", id: "nowChord", hidden: !c.showDetected }, "–"),
         el("span", { class: "next muted", id: "nextChord", hidden: !c.showDetected }, ""),
         c.sheetText && el("span", { class: "muted" }, "Press Play: the sheet follows the song."),
-        c.sheetText && el("span", { class: "hint" }, "Line off? Press", el("kbd", {}, "S"), " as the next line starts. Click a chord to jump to it."),
+        c.sheetText && el("span", { class: "hint" }, "Behind? Press", el("kbd", {}, "S"), " as the next line starts. Ahead? Press", el("kbd", {}, "W"), " to step back a line. Click a chord to jump to it."),
         el("button", { id: "clearTaps", hidden: !Object.keys(c.sync.taps).length, onclick: clearTaps }, "Clear taps"),
         el("button", { id: "resumeFollow", class: "primary", hidden: true, onclick: resumeFollow, title: "You scrolled, so the sheet stopped moving. This brings it back to the line being played." }, "Follow", el("kbd", {}, "F"))));
     }
@@ -2158,6 +2172,19 @@ function tapTabBar() {
   const t = audio.currentTime;
   let k = 0;
   f.times.forEach((s, i) => { if (Math.abs(s - t) < Math.abs(f.times[k] - t)) k = i; });
+  pinTabBar(k, t);
+}
+// W on the tab: it runs ahead, so the bar before the lit one is the one playing now.
+function tapPrevTabBar() {
+  const f = tabFollow;
+  if (!f || !f.times) { showStatus("Play a backing track (O, N or G) first, then press W when the tab is ahead.", true); return; }
+  const t = audio.currentTime;
+  const lit = f.times.findLastIndex((s) => s <= t);
+  if (lit <= 0) { showStatus("The first bar is already lit.", true); return; }
+  pinTabBar(lit - 1, t);
+}
+function pinTabBar(k, t) {
+  const f = tabFollow;
   const taps = current.tabSync.taps;
   for (const key of Object.keys(taps)) if ((+key < k && taps[key] >= t) || (+key > k && taps[key] <= t)) delete taps[key];
   taps[k] = Math.round(t * 100) / 100;
@@ -2490,6 +2517,7 @@ document.addEventListener("keydown", (e) => {
     "'": () => setVolume(Math.round(player.volume * 20 + 1) / 20),
     b: () => addBookmark(),
     s: () => (current.view === "tab" ? tapTabBar() : tapNextLine()),
+    w: () => (current.view === "tab" ? tapPrevTabBar() : tapPrevLine()),
     f: () => resumeFollow(),
     ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [String(n), () => jumpToBookmark(n - 1)])),
     "-": () => metro.setBpm(metro.bpm - 2),
