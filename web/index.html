@@ -1215,6 +1215,8 @@ function tickLine() {
   }
   if (audio.paused) return;
   const now = audio.currentTime;
+  // Jumped elsewhere (a click on another line, a seek, a riff): the line play is over.
+  if (now < lp.span.start - 0.5 || now > lp.span.end + 1) { stopLine(); return; }
   if (!player.looping && now >= lp.span.end && now < lp.span.end + 1) {
     audio.pause();
     audio.currentTime = lp.span.start;
