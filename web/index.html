@@ -221,6 +221,9 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 .chord-sheet.following .row { cursor: pointer; border-radius: 4px; }
 .chord-sheet .row.playing { background: var(--wood-raised); box-shadow: inset 4px 0 0 var(--brass); }
 .chord-sheet .chord.playing { color: var(--brass); }
+/* The line bar: play the lit line, and move where it starts and ends. */
+.linebar { display: flex; align-items: center; gap: 0.6em; flex-wrap: wrap; margin-bottom: 1em; }
+.linebar .span { font-variant-numeric: tabular-nums; }
 /* ASCII tab only lines up in a monospace face; it scrolls sideways rather than wrapping mid-bar. */
 .chord-sheet .paragraph.tab .literal { font-family: ui-monospace, "DejaVu Sans Mono", monospace; font-size: 0.8em; white-space: pre; overflow-x: auto; color: var(--bone); }
 
@@ -468,32 +471,43 @@ async function loadNotes() {
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return strumCtx.decodeAudioData(await r.arrayBuffer());
 }
-function playNote(midi, at, gain) {
+// Voices a line play started, so Space or a new line can stop them.
+let lineVoices = [];
+// until: cut the note there (the next chord of a line), else it rings out its slice.
+function playNote(midi, at, gain, until) {
   const src = strumCtx.createBufferSource();
   const g = strumCtx.createGain();
   src.buffer = notesBuffer;
-  const ring = NOTES_SPACING - 0.3;
+  const ring = Math.min(NOTES_SPACING - 0.3, until ? Math.max(0.25, until - at) : Infinity);
   // A short fade at the end of the slice, so cutting the ringing note doesn't click.
   g.gain.setValueAtTime(gain, at);
   g.gain.setValueAtTime(gain, at + ring - 0.2);
   g.gain.linearRampToValueAtTime(0, at + ring);
   src.connect(g).connect(strumCtx.destination);
   src.start(at, (midi - NOTES_LOW) * NOTES_SPACING, ring);
+  return src;
 }
-async function strum(name) {
-  const pos = fingering(name);
-  if (!pos) return;
+async function notesReady() {
   strumCtx = strumCtx || new AudioContext();
   strumCtx.resume();
-  try { notesBuffer = notesBuffer || await loadNotes(); }
-  catch (e) { showStatus(`Couldn't load the guitar sound: ${e.message}`, true); return; }
-  const start = strumCtx.currentTime + 0.03;
+  try { notesBuffer = notesBuffer || await loadNotes(); return true; }
+  catch (e) { showStatus(`Couldn't load the guitar sound: ${e.message}`, true); return false; }
+}
+// One strum of a shape at `at` on strumCtx's clock, `shift` semitones up (a capo), cut at `until` if given.
+function strumAt(name, at, shift, until) {
+  const pos = fingering(name);
+  if (!pos) return [];
+  const voices = [];
   let k = 0;
   pos.frets.forEach((f, s) => {
     if (f < 0) return;
     const fret = f === 0 ? 0 : f + pos.baseFret - 1;
-    playNote(OPEN_STRINGS[s] + fret, start + 0.03 * k++, 0.45 * player.volume);
+    voices.push(playNote(OPEN_STRINGS[s] + fret + shift, at + 0.03 * k++, 0.45 * player.volume, until));
   });
+  return voices;
+}
+async function strum(name) {
+  if (await notesReady()) strumAt(name, strumCtx.currentTime + 0.03, 0);
 }
 const strumButton = (name) => el("button", { class: "strum", "aria-label": `Hear ${name}`, title: `Hear ${name}`,
   onclick: (e) => { e.stopPropagation(); e.currentTarget.blur(); strum(name); } }, "▶");
@@ -606,6 +620,7 @@ const player = {
   counting: null, // the pending count-in's timeout while it clicks
   isPlaying() { return this.kind === "audio" ? !audio.paused : this.kind === "tab" ? this.tabPlaying : false; },
   toggle() {
+    if (linePlay) { const was = linePlay.withTrack; stopLine(); if (!was) return; }
     if (this.kind === "audio") {
       if (this.counting) { clearTimeout(this.counting); this.counting = null; return; }
       if (audio.paused) {
@@ -614,7 +629,7 @@ const player = {
       } else audio.pause();
     } else if (this.kind === "tab" && this.tabApi) this.tabApi.playPause();
   },
-  pause() { audio.pause(); if (this.tabApi && this.tabPlaying) this.tabApi.pause(); },
+  pause() { stopLine(); audio.pause(); if (this.tabApi && this.tabPlaying) this.tabApi.pause(); },
   setRate(r) {
     this.rate = Math.min(1.5, Math.max(0.3, Math.round(r * 100) / 100));
     audio.defaultPlaybackRate = audio.playbackRate = this.rate;
@@ -691,7 +706,8 @@ setInterval(function tick() {
     if (document.activeElement !== $("seek") && audio.duration) $("seek").value = (audio.currentTime / audio.duration) * 1000;
     $("cur").textContent = fmtTime(audio.currentTime);
     if (current && current.detected && $("nowChord")) showDetectedChord(current.detected, audio.currentTime);
-    if (current && current.follow && current.follow.els[0].isConnected) followSheet(audio.currentTime);
+    if (linePlay) tickLine();
+    if (current && current.follow && current.follow.els[0].isConnected && !(linePlay && !linePlay.withTrack)) followSheet(audio.currentTime);
     if (tabFollow && tabFollow.times) tabFollow.api.player.output.updatePosition(audio.currentTime * 1000);
   }
 }, 50);
@@ -1086,7 +1102,8 @@ function setupFollow(holder) {
   });
   // Taps are by chord position; after an edit that changes the chords they no longer point at the same lines.
   if (c.sync.count !== els.length) c.sync = { count: els.length, taps: {} };
-  c.follow = { els, auto, lines, times: [], shown: -2 };
+  c.follow = { els, auto, lines, times: [], shown: -2, bar: el("div", { class: "linebar" }) };
+  holder.before(c.follow.bar);
   refreshFollow();
   holder.querySelector(".chord-sheet").classList.add("following");
   // A click jumps the track to that chord: the one clicked, or the one sounding over the word clicked.
@@ -1108,6 +1125,157 @@ function refreshFollow() {
   const sung = current.lyrics ? applyTaps(f.auto, lyricPins(f.lines, current.lyrics)) : f.auto;
   f.times = applyTaps(sung, current.sync.taps);
   f.shown = -2;
+  drawLineBar();
+}
+
+/* ---------- One line of the sheet: play its chords alone or over the track, and set where it starts and ends ---------- */
+
+// The line lit at the track's position (the first line before the song starts).
+function litLine() {
+  const f = current.follow;
+  const lit = f.times.findLastIndex((t) => t <= audio.currentTime);
+  return Math.max(0, f.lines.findLastIndex((l) => l.first <= lit));
+}
+
+// A line's start (its first chord), end and chords. The end is its own: a line before a solo would otherwise ring
+// on until the next sung line. Unset, it is the next line's start, but no more than two chord gaps past its last chord.
+function lineSpan(li) {
+  const f = current.follow;
+  const first = f.lines[li].first;
+  const stop = li + 1 < f.lines.length ? f.lines[li + 1].first : f.els.length;
+  const start = f.times[first];
+  const lastT = f.times[stop - 1];
+  const gap = stop - first > 1 ? (lastT - start) / (stop - first - 1) : 2;
+  const auto = Math.min(stop < f.els.length ? f.times[stop] : Infinity, lastT + 2 * Math.max(gap, 1));
+  const end = Math.max(start + 0.2, (current.sync.ends || {})[first] ?? auto);
+  const chords = [];
+  for (let k = first; k < stop; k++) {
+    const name = f.els[k].textContent.trim();
+    if (isChordName(name) && f.times[k] < end) chords.push({ name, t: f.times[k] });
+  }
+  return { li, first, start, end, chords };
+}
+
+// The strums of a line in song time: each chord on its time, struck again about every 2 s it is held (a slice rings
+// under 3 s), each cut at the next strum.
+function lineStrums(span) {
+  const out = [];
+  span.chords.forEach((c, i) => {
+    const until = i + 1 < span.chords.length ? span.chords[i + 1].t : span.end;
+    const n = Math.max(1, Math.round((until - c.t) / 2));
+    for (let r = 0; r < n; r++) out.push({ name: c.name, t: c.t + ((until - c.t) * r) / n, until: c.t + ((until - c.t) * (r + 1)) / n });
+  });
+  return out;
+}
+
+// What a line play is doing: null, or {span, strums, withTrack, upTo (song time scheduled so far), t0 (synth only)}.
+let linePlay = null;
+
+function stopLine() {
+  for (const v of lineVoices) { try { v.stop(); } catch { /* already ended */ } }
+  lineVoices = [];
+  if (linePlay && !linePlay.withTrack && current && current.follow) { current.follow.shown = -2; }
+  linePlay = null;
+}
+
+// Q: the line's chords on their own, at the track's speed. A: the same chords over the picked track, from the line's
+// start; the loop is set to the line, so Loop (L), the speed trainer and count-in work on it too.
+async function playLine(withTrack) {
+  const f = current && current.follow;
+  if (!f || current.view !== "chords") { showStatus("Playing a line needs a chord sheet that follows the track.", true); return; }
+  if (withTrack && player.kind !== "audio") { showStatus("Pick Full song, Band or Guitar only first (O, N, G).", true); return; }
+  const span = lineSpan(litLine());
+  if (!span.chords.length) { showStatus("This line has no chords to play.", true); return; }
+  stopLine();
+  if (!(await notesReady())) return;
+  const shift = current.sheetText ? capoOf(current.sheetText) : 0;
+  linePlay = { span, strums: lineStrums(span), withTrack, shift, upTo: span.start - 0.001 };
+  if (withTrack) {
+    Object.assign(player, { a: span.start, b: span.end });
+    drawLoop();
+    audio.currentTime = span.start;
+    if (audio.paused) player.countIn ? countIn(playAudio) : playAudio();
+    return;
+  }
+  audio.pause();
+  const t0 = strumCtx.currentTime + 0.05;
+  linePlay.t0 = t0;
+  for (const s of linePlay.strums) lineVoices.push(...strumAt(s.name, t0 + (s.t - span.start) / player.rate, shift, t0 + (s.until - span.start) / player.rate));
+}
+
+// Every tick while a line plays. Over the track, strums are scheduled just ahead of the track's own clock, so they
+// stay with it through speed changes and loop jumps.
+function tickLine() {
+  const lp = linePlay;
+  if (!lp.withTrack) {
+    const t = lp.span.start + (strumCtx.currentTime - lp.t0) * player.rate;
+    if (t >= lp.span.end) { stopLine(); return; }
+    if (current.follow.els[0].isConnected) followSheet(t);
+    return;
+  }
+  if (audio.paused) return;
+  const now = audio.currentTime;
+  if (!player.looping && now >= lp.span.end && now < lp.span.end + 1) {
+    audio.pause();
+    audio.currentTime = lp.span.start;
+    stopLine();
+    return;
+  }
+  if (now < lp.upTo - 0.3) lp.upTo = now - 0.001;
+  const ahead = now + 0.15 * player.rate;
+  for (const s of lp.strums) {
+    if (s.t > lp.upTo && s.t <= ahead && s.t >= now - 0.05) {
+      const at = strumCtx.currentTime + Math.max(0, s.t - now) / player.rate;
+      lineVoices.push(...strumAt(s.name, at, lp.shift, at + (s.until - s.t) / player.rate));
+    }
+  }
+  lp.upTo = Math.max(lp.upTo, ahead);
+}
+
+// Move the lit line's start (pins its first chord) or end by `by` seconds, and save it in sync.json.
+function nudgeLine(which, by) {
+  const f = current && current.follow;
+  if (!f || current.view !== "chords") { showStatus("Moving a line needs a chord sheet that follows the track.", true); return; }
+  const span = lineSpan(litLine());
+  if (which === "start") {
+    const t = Math.max(0, Math.min(span.end - 0.2, span.start + by));
+    tapSheet(span.first, t);
+    // Keep the playhead on this line while paused, so the next press moves the same line.
+    if (audio.paused) audio.currentTime = t + 0.01;
+  } else {
+    current.sync.ends = current.sync.ends || {};
+    current.sync.ends[span.first] = Math.round(Math.max(span.start + 0.2, span.end + by) * 100) / 100;
+    saveSync();
+  }
+  const now = lineSpan(span.li);
+  if (linePlay && linePlay.withTrack && linePlay.span.li === span.li) {
+    Object.assign(linePlay, { span: now, strums: lineStrums(now) });
+    Object.assign(player, { a: now.start, b: now.end });
+    drawLoop();
+  }
+  showStatus(`Line ${span.li + 1}: ${fmtTenth(now.start)} to ${fmtTenth(now.end)}.`);
+  drawLineBar();
+}
+
+const fmtTenth = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+
+function drawLineBar() {
+  const f = current && current.follow;
+  if (!f || !f.bar) return;
+  const span = lineSpan(litLine());
+  const btn = (label, key, onclick, title) => el("button", { title, onclick: (e) => { e.currentTarget.blur(); onclick(); } }, label, el("kbd", {}, key));
+  f.bar.replaceChildren(
+    el("span", { class: "label" }, `Line ${span.li + 1}`),
+    el("span", { class: "span" }, `${fmtTenth(span.start)} – ${fmtTenth(span.end)}`),
+    el("span", { class: "muted" }, span.chords.map((c) => c.name).join(" ")),
+    btn("▶ Chords", "Q", () => playLine(false), "Play this line's chords on their own"),
+    btn("▶ With track", "A", () => playLine(true), "Play this line's chords over the picked track, from the line's start"),
+    el("span", { class: "label" }, "Start"),
+    btn("−", "{", () => nudgeLine("start", -0.1), "Start 0.1 s earlier"),
+    btn("+", "}", () => nudgeLine("start", 0.1), "Start 0.1 s later"),
+    el("span", { class: "label" }, "End"),
+    btn("−", "<", () => nudgeLine("end", -0.1), "End 0.1 s earlier"),
+    btn("+", ">", () => nudgeLine("end", 0.1), "End 0.1 s later"));
 }
 
 // Once per song: synced lyrics for this recording (matched by title and length), saved as lyrics.lrc. An empty
@@ -1152,6 +1320,7 @@ function followSheet(t) {
   f.els[i].classList.add("playing");
   row.classList.add("playing");
   if (row !== oldRow && !f.held) row.scrollIntoView({ block: "center", behavior: "smooth" });
+  if (row !== oldRow && !linePlay) drawLineBar();
 }
 
 // Scrolling the sheet by hand parks it there; Follow (F) or pressing play brings following back.
@@ -2539,6 +2708,12 @@ document.addEventListener("keydown", (e) => {
     ";": () => setVolume(Math.round(player.volume * 20 - 1) / 20),
     "'": () => setVolume(Math.round(player.volume * 20 + 1) / 20),
     b: () => addBookmark(),
+    q: () => playLine(false),
+    a: () => playLine(true),
+    "{": () => nudgeLine("start", -0.1),
+    "}": () => nudgeLine("start", 0.1),
+    "<": () => nudgeLine("end", -0.1),
+    ">": () => nudgeLine("end", 0.1),
     s: () => (current.view === "tab" ? tapTabBar() : tapNextLine()),
     w: () => (current.view === "tab" ? tapPrevTabBar() : tapPrevLine()),
     f: () => resumeFollow(),
