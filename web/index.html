@@ -1176,7 +1176,7 @@ function lineStrums(span) {
   return out;
 }
 
-// What a line play is doing: null, or {span, strums, withTrack, upTo (song time scheduled so far), t0 (synth only)}.
+// What a line play is doing: null, or {span, withTrack, t0 (when the chords alone started)}.
 let linePlay = null;
 
 function stopLine() {
@@ -1186,33 +1186,32 @@ function stopLine() {
   linePlay = null;
 }
 
-// Q: the line's chords on their own, at the track's speed. A: the same chords over the picked track, from the line's
-// start; the loop is set to the line, so Loop (L), the speed trainer and count-in work on it too.
+// Q: the line's chords on their own, at the track's speed. A: the line on the picked track alone, from its start to its
+// end; the loop is set to the line, so Loop (L), the speed trainer and count-in work on it too.
 async function playLine(withTrack) {
   const f = current && current.follow;
   if (!f || current.view !== "chords") { showStatus("Playing a line needs a chord sheet that follows the track.", true); return; }
   if (withTrack && player.kind !== "audio") { showStatus("Pick Full song, Band or Guitar only first (O, N, G).", true); return; }
   const span = lineSpan(litLine());
-  if (!span.chords.length) { showStatus("This line has no chords to play.", true); return; }
   stopLine();
-  if (!(await notesReady())) return;
-  const shift = current.sheetText ? capoOf(current.sheetText) : 0;
-  linePlay = { span, strums: lineStrums(span), withTrack, shift, upTo: span.start - 0.001 };
   if (withTrack) {
+    linePlay = { span, withTrack };
     Object.assign(player, { a: span.start, b: span.end });
     drawLoop();
     audio.currentTime = span.start;
     if (audio.paused) player.countIn ? countIn(playAudio) : playAudio();
     return;
   }
+  if (!span.chords.length) { showStatus("This line has no chords to play.", true); return; }
+  if (!(await notesReady())) return;
   audio.pause();
+  const shift = current.sheetText ? capoOf(current.sheetText) : 0;
   const t0 = strumCtx.currentTime + 0.05;
-  linePlay.t0 = t0;
-  for (const s of linePlay.strums) lineVoices.push(...strumAt(s.name, t0 + (s.t - span.start) / player.rate, shift, t0 + (s.until - span.start) / player.rate));
+  linePlay = { span, withTrack, t0 };
+  for (const s of lineStrums(span)) lineVoices.push(...strumAt(s.name, t0 + (s.t - span.start) / player.rate, shift, t0 + (s.until - span.start) / player.rate));
 }
 
-// Every tick while a line plays. Over the track, strums are scheduled just ahead of the track's own clock, so they
-// stay with it through speed changes and loop jumps.
+// Every tick while a line plays: chords alone light the sheet on their own clock; on the track, stop at the line's end.
 function tickLine() {
   const lp = linePlay;
   if (!lp.withTrack) {
@@ -1229,17 +1228,7 @@ function tickLine() {
     audio.pause();
     audio.currentTime = lp.span.start;
     stopLine();
-    return;
   }
-  if (now < lp.upTo - 0.3) lp.upTo = now - 0.001;
-  const ahead = now + 0.15 * player.rate;
-  for (const s of lp.strums) {
-    if (s.t > lp.upTo && s.t <= ahead && s.t >= now - 0.05) {
-      const at = strumCtx.currentTime + Math.max(0, s.t - now) / player.rate;
-      lineVoices.push(...strumAt(s.name, at, lp.shift, at + (s.until - s.t) / player.rate));
-    }
-  }
-  lp.upTo = Math.max(lp.upTo, ahead);
 }
 
 // Move the lit line's start (pins its first chord) or end by `by` seconds, and save it in sync.json.
@@ -1259,7 +1248,7 @@ function nudgeLine(which, by) {
   }
   const now = lineSpan(span.li);
   if (linePlay && linePlay.withTrack && linePlay.span.li === span.li) {
-    Object.assign(linePlay, { span: now, strums: lineStrums(now) });
+    linePlay.span = now;
     Object.assign(player, { a: now.start, b: now.end });
     drawLoop();
   }
@@ -1279,7 +1268,7 @@ function drawLineBar() {
     el("span", { class: "span" }, `${fmtTenth(span.start)} – ${fmtTenth(span.end)}`),
     el("span", { class: "muted" }, span.chords.map((c) => c.name).join(" ")),
     btn("▶ Line chords", "Q", () => playLine(false), "Play this line's chords on their own"),
-    btn("▶ Line + track", "A", () => playLine(true), "Play this line's chords over the picked track, from the line's start"),
+    btn("▶ Line", "A", () => playLine(true), "Play this line on the picked track, from its start to its end"),
     el("span", { class: "label" }, "Start"),
     btn("−", "{", () => nudgeLine("start", -0.1), "Start 0.1 s earlier"),
     btn("+", "}", () => nudgeLine("start", 0.1), "Start 0.1 s later"),
