@@ -69,6 +69,15 @@ assert(after.includes("{comment: x2}") && after.includes("{comment: x3 (G A G)}"
 const loose = toChordPro("Intro\nE-----------3---|\nB---1---1-------|\n|--0---0---0----|\n----2-------2---\n\nC        G\nSmoke on the water");
 assert([...chordsOf(loose)].every((c) => /^[A-G]/.test(c) && !/-/.test(c)), `tab lines became chords: ${[...chordsOf(loose)]}`);
 assert(loose.includes("{start_of_tab}\nE-----------3---|\nB---1---1-------|\n|--0---0---0----|\n----2-------2---\n{end_of_tab}"), `tab block lost:\n${loose}`);
+// What made saved sheets unreadable: a tab legend's backslash, a stray bracket, a chord line just above a header.
+const legend = toChordPro("Em      C\nDon't want to hear about it\n[Chorus)\n7/8\\7 = slide up then down\nEm   C   B\n[Verse 2]\nEm     C\nEvery single one");
+new ChordSheetJS.ChordProParser().parse(legend);
+// A slide down on a tab line, a chord chart of "Name: frets", and a time like "02:58".
+const chart = toChordPro("e|---9\\2---|\nB|---------|\n\nChords used:\nEm7: 020000\nA5: x.0.2.2.2.x\n02:58\nPlay it {loud}\nG      C\nHey there");
+new ChordSheetJS.ChordProParser().parse(chart);
+assert(chart.includes("e|---9⧵2---|") && chart.includes("Em7꞉ 020000"), `chart lines lost:\n${chart}`);
+assert(toChordPro("Capo: 3\nG      C\nHey there").includes("{meta: Capo 3}"), "a Capo line should stay metadata");
+assert(!/\{co\[|\{\[/.test(legend), `chord laid into a comment:\n${legend}`);
 // A bare section header: "sol" is a chord name in ChordSheetJS's solfège, so "solo" became a chord.
 const bare = toChordPro("G  F  C\nSmoke on the water\n\nsolo\n\nG  Bb  C\n\nVerse 2:\nG  F\nThey burned down");
 assert(![...chordsOf(bare)].some((c) => /undefined|solo|Verse/i.test(c)), `bare header became a chord: ${[...chordsOf(bare)]}`);

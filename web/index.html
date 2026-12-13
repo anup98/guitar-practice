@@ -97,6 +97,7 @@ h2 { font-size: 1.25em; }
 .tag.busy { color: var(--brass); }
 .tag.bad { color: var(--alert); }
 .empty { max-width: 36em; }
+.empty.error { color: var(--alert); }
 
 /* Forms (add song, edit sheet) */
 .form { display: grid; gap: 0.8em; max-width: 56em; }
@@ -1467,12 +1468,15 @@ async function songContents(name) {
   const meta = has("versions.json") ? JSON.parse(await getText(`songs/${enc(name)}/versions.json`)) : {};
   const sheetFiles = files.map((f) => f.name).filter(isSheetFile);
   const sheet = pickSheet(sheetFiles, meta);
-  let chords = [], capo = 0;
+  let chords = [], capo = 0, sheetError = null;
   if (sheet && sheet !== "detected") {
     const text = await getText(`songs/${enc(name)}/${enc(sheet)}`);
     capo = capoOf(text);
-    const song = new ChordSheetJS.ChordProParser().parse(text);
-    for (const line of song.lines) for (const item of line.items) if (item.chords) chords.push(item.chords);
+    sheetError = sheetProblem(text);
+    if (!sheetError) {
+      const song = new ChordSheetJS.ChordProParser().parse(text);
+      for (const line of song.lines) for (const item of line.items) if (item.chords) chords.push(item.chords);
+    }
   }
   if (!chords.some(fingering)) chords = detected.filter((d) => d.chord !== "N").map((d) => d.chord);
   chords = [...new Set(chords)].filter(fingering);
@@ -1487,7 +1491,13 @@ async function songContents(name) {
     tab: files.some((f) => isTabFile(f.name)),
     lyrics: Boolean(lrc && lrc.size > 0),
     riffs: has("bookmarks.json") ? JSON.parse(await getText(`songs/${enc(name)}/bookmarks.json`)).length : 0,
+    sheetError,
   };
+}
+// Why ChordSheetJS can't read a sheet, or null when it can. One bad version must not stop the song list or the song.
+function sheetProblem(text) {
+  try { new ChordSheetJS.ChordProParser().parse(text); return null; }
+  catch (e) { return e.location ? `line ${e.location.start.line}: ${e.message}` : e.message; }
 }
 function haveBadges(have) {
   return el("span", { class: "have" }, HAVE.map(([key, label, what]) => {
@@ -1510,6 +1520,8 @@ async function showHome() {
   for (const n of state.bad.keys()) names.add(n);
   const isFav = (n) => practice.favorites.includes(n);
   const contents = new Map(await Promise.all([...names].map(async (n) => [n, await songContents(n)])));
+  const unreadable = [...contents].filter(([, c]) => c.sheetError).map(([n]) => n);
+  if (unreadable.length) showStatus(`The chosen chord sheet can't be read for ${unreadable.join(", ")}; pick another version on the song.`, true);
 
   const summary = el("div", { class: "practice card" });
   renderPracticeSummary(summary);
@@ -1632,9 +1644,10 @@ function toChordPro(text) {
   const tabs = [];
   for (const raw of text.replace(/\r/g, "").split("\n")) {
     if (tabLine.test(raw)) {
+      const tab = raw.replace(/\\/g, "⧵"); // "9\2" (slide down) is an escape to the parser, even inside a tab block
       const placeholder = `{comment: __tab${tabs.length - 1}__}`;
-      if (lines.at(-1) === placeholder) { tabs.at(-1).push(raw); continue; }
-      const block = lines.length && chordsOnly.test(lines.at(-1)) ? [lines.pop(), raw] : [raw];
+      if (lines.at(-1) === placeholder) { tabs.at(-1).push(tab); continue; }
+      const block = lines.length && chordsOnly.test(lines.at(-1)) ? [lines.pop(), tab] : [tab];
       tabs.push(block);
       // The blank line keeps a line the parser reads as chords, like "(C)", from being laid into the placeholder.
       lines.push("", `{comment: __tab${tabs.length - 1}__}`);
@@ -1645,10 +1658,15 @@ function toChordPro(text) {
       || /^\s*((?:intro|verse|pre-chorus|chorus|bridge|solo|guitar solo|outro|riff|interlude|instrumental|ending|break)(?:\s*\d+)?)\s*:?\s*$/i.exec(raw);
     // "C Am Em G x2", "A D E D 2x", "A D E D 3x (G A G)": the repeat count would otherwise be read as chords.
     const repeat = /^(\s*(?:[A-G][#b]?\S*\s+)+)\(?(?:x\s*(\d+)|(\d+)\s*x)\)?(\s+\S.*)?$/i.exec(raw);
-    if (section) lines.push(`{comment: ${section[1]}}`);
-    // The blank line stops the parser from laying the chord line over the comment.
+    // The blank lines stop the parser from laying a chord line over the comment ("{co[C]mment: Verse 2}").
+    if (section) lines.push("", `{comment: ${section[1]}}`);
     else if (repeat) lines.push(repeat[1].trimEnd(), "", `{comment: x${repeat[2] || repeat[3]}${repeat[4] ? ` ${repeat[4].trim()}` : ""}}`);
-    else lines.push(raw);
+    // In ChordPro a backslash escapes, "[" opens a chord and "{" a directive, so text tabs' legends ("7/8\7 = slide
+    // down") and stray brackets ("[Chorus)") would make the sheet unreadable: a look-alike backslash, round brackets.
+    // "Name: value" becomes the directive {Name: value}. "Capo: 3" should, but "Em7: 020000" and "02:58" aren't
+    // directive names and break the parse: a look-alike colon keeps those lines text.
+    else lines.push(raw.replace(/\\/g, "⧵").replace(/[[{]/g, "(").replace(/[\]}]/g, ")")
+      .replace(/^(\s*)([^\s:]+)(\s*):/, (m, pad, name, gap) => (/^[A-Za-z_-]+$/.test(name) ? m : `${pad}${name}${gap}꞉`)));
   }
   const song = new ChordSheetJS.ChordsOverWordsParser().parse(lines.join("\n"));
   return new ChordSheetJS.ChordProFormatter().format(song)
@@ -1716,6 +1734,9 @@ async function showSong(name) {
     follow: null,
   };
   if (current.lyrics && !current.lyrics.length) current.lyrics = null;
+  // An unreadable version shows as an error on the sheet; everything else carries on as if there were no sheet.
+  current.sheetError = current.sheetText ? sheetProblem(current.sheetText) : null;
+  if (current.sheetError) current.sheetText = "";
   const lyricsLookedUp = fileNames.includes("lyrics.lrc");
 
   // What can play: the song's tracks, then the tab's own notes. The band without guitar starts, as the one you play along to.
@@ -1821,6 +1842,8 @@ function renderSong() {
     if (c.showDetected) {
       sheet.append(el("p", { class: "muted" }, "Detected from the recording: the big chord follows the song, and the shapes on the right are every chord heard. A machine's guess, so it can be wrong."));
       for (const d of c.detected) if (d.chord !== "N") chords.add(d.chord);
+    } else if (c.sheetError) {
+      sheet.append(el("p", { class: "empty error" }, `This version can't be read (${c.sheetError}). Pick another version above.`));
     } else if (!c.sheetText) {
       sheet.append(el("p", { class: "empty muted" }, c.sheetFiles.length
         ? "Pick a version above."
