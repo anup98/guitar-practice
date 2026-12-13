@@ -40,6 +40,13 @@ button:hover { border-color: var(--bone-dim); }
 button.primary { background: var(--brass); border-color: var(--brass); color: var(--ink); font-weight: 700; }
 button[aria-pressed="true"] { background: var(--pearl); border-color: var(--pearl); color: var(--ink); }
 :focus-visible { outline: 4px solid var(--brass); outline-offset: 3px; }
+/* ? : every key for this screen. */
+#keys { background: var(--wood-raised); color: var(--bone); border: 2px solid var(--wood-line); border-radius: 0.6em; padding: 1em 1.6em; width: min(64em, 92vw); max-height: 86vh; }
+#keys::backdrop { background: rgb(0 0 0 / 0.6); }
+#keys h2 { margin: 0 0 0.6em; }
+.keylist { display: grid; grid-template-columns: repeat(auto-fill, minmax(19em, 1fr)); gap: 0.3em 1.6em; }
+.keylist div { display: flex; gap: 0.7em; align-items: baseline; }
+.keylist kbd { margin: 0; min-width: 2.6em; text-align: center; opacity: 1; flex: none; }
 kbd {
   font: inherit; font-size: 0.72em; opacity: 0.7;
   border: 1px solid currentColor; border-radius: 0.3em; padding: 0 0.35em; margin-left: 0.35em;
@@ -275,6 +282,7 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 <body>
 <div id="status" role="status" hidden></div>
 <main id="main"></main>
+<dialog id="keys" aria-label="Keys"></dialog>
 <footer id="transport" hidden>
   <div class="timeline">
     <button id="play" class="primary" aria-label="Play">Play<kbd>Space</kbd></button>
@@ -1270,8 +1278,8 @@ function drawLineBar() {
     el("span", { class: "label" }, `Line ${span.li + 1}`),
     el("span", { class: "span" }, `${fmtTenth(span.start)} – ${fmtTenth(span.end)}`),
     el("span", { class: "muted" }, span.chords.map((c) => c.name).join(" ")),
-    btn("▶ Chords", "Q", () => playLine(false), "Play this line's chords on their own"),
-    btn("▶ With track", "A", () => playLine(true), "Play this line's chords over the picked track, from the line's start"),
+    btn("▶ Line chords", "Q", () => playLine(false), "Play this line's chords on their own"),
+    btn("▶ Line + track", "A", () => playLine(true), "Play this line's chords over the picked track, from the line's start"),
     el("span", { class: "label" }, "Start"),
     btn("−", "{", () => nudgeLine("start", -0.1), "Start 0.1 s earlier"),
     btn("+", "}", () => nudgeLine("start", 0.1), "Start 0.1 s later"),
@@ -1766,7 +1774,7 @@ async function showHome() {
   };
   drawList(null, false);
   main.replaceChildren(el("div", { class: "wrap" },
-    el("div", { class: "home-head" }, el("h1", {}, "Guitar practice"), el("span", { class: "spacer" }),
+    el("div", { class: "home-head" }, el("h1", {}, "Guitar practice"), el("span", { class: "spacer" }), keysButton(),
       el("button", { onclick: () => (location.hash = "#/add") }, "Add a song", el("kbd", {}, "A"))),
     el("h2", {}, "1. Foundations"),
     el("div", { class: "home-top" },
@@ -1977,6 +1985,7 @@ function renderSong() {
     el("button", { class: "fav", "aria-pressed": String(fav), "aria-label": "Favorite", onclick: () => { toggleFavorite(c.name); renderSong(); }, title: "Favorite (V): listed first on the home screen" }, fav ? "★" : "☆"),
     practice.songs[c.name] >= 60 && el("span", { class: "muted", title: "Time practiced on this song" }, minutes(practice.songs[c.name])),
     el("span", { class: "spacer" }),
+    keysButton(),
     c.tabFile && el("div", { class: "seg", role: "group", "aria-label": "Show" }, viewBtn("chords", "Chords", "C"), viewBtn("tab", "Tab", "T")),
     c.view === "chords" && versionPicker("sheet", [...sheetOrder(c.sheetFiles, c.versions), ...(c.detected ? ["detected"] : [])], c.sheetFile || (c.showDetected ? "detected" : ""), (f) => sheetLabel(f, c.versions)),
     c.view === "tab" && c.tabFiles.length > 1 && versionPicker("tab", c.tabFiles, c.tabFile, (f) => tabLabel(f, c.versions)),
@@ -2536,7 +2545,7 @@ async function showLearn() {
     } }, label)));
   const rankedSongs = [...songs].filter(([, s]) => s.difficulty).sort((a, b) => a[1].difficulty.score - b[1].difficulty.score);
   main.replaceChildren(el("div", { class: "wrap learn" },
-    el("div", { class: "home-head" }, el("h1", {}, "Learn chords"), el("span", { class: "spacer" }),
+    el("div", { class: "home-head" }, el("h1", {}, "Learn chords"), el("span", { class: "spacer" }), keysButton(),
       el("button", { class: "primary", onclick: () => (location.hash = "#/drill") }, "One-minute changes", el("kbd", {}, "D")),
       el("button", { onclick: () => (location.hash = "") }, "Songs", el("kbd", {}, "Esc"))),
     el("p", { class: "card", id: "learnSummary" }),
@@ -2655,9 +2664,62 @@ function saveDrill() {
 
 /* ---------- Keys: keyboard, TV remote and page-turner pedals ---------- */
 
+// ? lists the keys for the screen you're on. Buttons carry their key on a badge, so those are read off the screen
+// and the list can't go stale; these are the keys with no button.
+const MORE_KEYS = {
+  home: [["↑ ↓", "Move through the songs"], ["Enter", "Open the highlighted song"], ["V", "Favorite the highlighted song"]],
+  song: [["K", "Play or pause, like Space"], ["← →", "Back or forward 5 s"], ["; '", "Volume down or up"], ["1–9", "Jump to riff 1 to 9"],
+    ["S", "Behind: the next line (bar on a tab) starts now"], ["W", "Ahead: step back a line (bar on a tab)"], ["E", "Edit this chord sheet"],
+    ["V", "Favorite this song"], ["↑ ↓", "Scroll the sheet"], ["PgUp PgDn", "Scroll a screen"], ["Home End", "Top or bottom of the sheet"]],
+  learn: [["R", "Easiest first or most used first"]],
+  drill: [["Space", "Start the minute, then tap at every change (a pedal works too)"]],
+  add: [],
+};
+const ALL_KEYS = [["P", "Practice timer on or off"], ["?", "This list"], ["Esc", "Back (closes this list first)"]];
+
+function screenName() {
+  if (current) return "song";
+  return { "#/learn": "learn", "#/drill": "drill", "#/add": "add" }[location.hash] || "home";
+}
+
+// [key, what it does] for every badged button on screen (the transport too while it shows), then the rest.
+function keysOnScreen() {
+  const found = new Map();
+  const roots = [main, ...($("transport").hidden ? [] : [$("transport")])];
+  for (const root of roots) {
+    for (const badge of root.querySelectorAll("button kbd")) {
+      const key = badge.textContent.trim();
+      if (found.has(key)) continue;
+      const b = badge.closest("button");
+      const copy = b.cloneNode(true);
+      for (const k of copy.querySelectorAll("kbd")) k.remove();
+      const text = copy.textContent.trim();
+      // "−", "+", "A−" say little alone; their aria-label or title says what they do.
+      found.set(key, text.length > 2 ? text : b.getAttribute("aria-label") || b.title || text);
+    }
+  }
+  for (const [key, what] of [...MORE_KEYS[screenName()], ...ALL_KEYS]) if (!found.has(key)) found.set(key, what);
+  return [...found];
+}
+
+function toggleKeys() {
+  const d = $("keys");
+  if (d.open) { d.close(); return; }
+  d.replaceChildren(
+    el("h2", {}, "Keys"),
+    el("div", { class: "keylist" }, keysOnScreen().map(([key, what]) => el("div", {}, el("kbd", {}, key), el("span", {}, what)))),
+    el("p", { class: "muted" }, "Press ? or Esc to close."));
+  d.showModal();
+}
+$("keys").addEventListener("click", (e) => { if (e.target === $("keys")) $("keys").close(); });
+const keysButton = () => el("button", { onclick: (e) => { e.currentTarget.blur(); toggleKeys(); }, title: "Every key for this screen" }, "Keys", el("kbd", {}, "?"));
+
 document.addEventListener("keydown", (e) => {
   const t = e.target;
   if (t.matches("input[type=text], input[type=number], textarea, select") || e.ctrlKey || e.metaKey || e.altKey) return;
+  // While the list is open, only ? (and the dialog's own Esc) do anything.
+  if ($("keys").open) { if (e.key === "?" || e.key === "/") { toggleKeys(); e.preventDefault(); } return; }
+  if (e.key === "?" || e.key === "/") { toggleKeys(); e.preventDefault(); return; }
   const inSong = current !== null && !main.querySelector("textarea");
   // Caps Lock or Shift must not turn "l" into a dead "L".
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
