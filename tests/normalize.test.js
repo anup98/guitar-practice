@@ -60,6 +60,19 @@ assert(["C", "Am", "Em", "G", "F"].every((c) => chords.has(c)), `lost chords: ${
 assert(pro.includes("{start_of_tab}\n   Cadd9            Em\ne|---"), "tab block or its chord names lost");
 assert(pro.includes("{comment: Verse 1}") && pro.includes("{comment: x2}"), "section or repeat comment missing");
 assert(pro.includes("[C]Walking to [Am]the corner"), `chords not placed over lyrics:\n${pro}`);
+// The count written after the x, and a note after it.
+const after = toChordPro("A  D  E  D  2x\n\nA  D  E  D  3x (G A G)\nWild thing");
+const afterChords = chordsOf(after);
+assert(!afterChords.has("2x") && !afterChords.has("3x"), `repeat count became chords: ${[...afterChords]}`);
+assert(after.includes("{comment: x2}") && after.includes("{comment: x3 (G A G)}"), `repeat comments missing:\n${after}`);
+// Text tabs that don't write "e|": the string name without a bar, a bar without a name, or neither.
+const loose = toChordPro("Intro\nE-----------3---|\nB---1---1-------|\n|--0---0---0----|\n----2-------2---\n\nC        G\nSmoke on the water");
+assert([...chordsOf(loose)].every((c) => /^[A-G]/.test(c) && !/-/.test(c)), `tab lines became chords: ${[...chordsOf(loose)]}`);
+assert(loose.includes("{start_of_tab}\nE-----------3---|\nB---1---1-------|\n|--0---0---0----|\n----2-------2---\n{end_of_tab}"), `tab block lost:\n${loose}`);
+// A bare section header: "sol" is a chord name in ChordSheetJS's solfège, so "solo" became a chord.
+const bare = toChordPro("G  F  C\nSmoke on the water\n\nsolo\n\nG  Bb  C\n\nVerse 2:\nG  F\nThey burned down");
+assert(![...chordsOf(bare)].some((c) => /undefined|solo|Verse/i.test(c)), `bare header became a chord: ${[...chordsOf(bare)]}`);
+assert(bare.includes("{comment: solo}") && bare.includes("{comment: Verse 2}"), `bare header comments missing:\n${bare}`);
 // "Riff:" sits right above the tab; the block must still be its own tab paragraph, rendered verbatim.
 const rendered = new ChordSheetJS.HtmlDivFormatter().format(new ChordSheetJS.ChordProParser().parse(pro));
 assert(rendered.includes('<div class="paragraph tab"><div class="row"><div class="literal">   Cadd9'), `tab not rendered as its own block:\n${rendered.slice(0, 400)}`);

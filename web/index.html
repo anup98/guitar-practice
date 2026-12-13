@@ -1624,7 +1624,9 @@ function isChordPro(text) {
 // parsing, because the parser reads tab lines as chords, and put back verbatim in a tab block.
 function toChordPro(text) {
   if (isChordPro(text)) return text;
-  const tabLine = /^\s*[eBGDAE]\s*\|/;
+  // A string of tab: "e|--3--", or as text tabs also write it, "E-----|", "|--3--", "--3--h5--": mostly dashes, fret
+  // numbers and bars.
+  const tabLine = { test: (l) => /^\s*[eBGDAE]\s*\|/.test(l) || (/---/.test(l) && (l.match(/[-|0-9]/g) || []).length >= l.trim().length * 0.6) };
   const chordsOnly = /^\s*([A-G][#b]?[^\s]*\s*)+$/;
   const lines = [];
   const tabs = [];
@@ -1638,12 +1640,14 @@ function toChordPro(text) {
       lines.push("", `{comment: __tab${tabs.length - 1}__}`);
       continue;
     }
-    const section = /^\s*\[([^\]]+)\]\s*$/.exec(raw);
-    // "C Am Em G x2": the repeat count would otherwise be read as the chords "x" and "2".
-    const repeat = /^(\s*(?:[A-G][#b]?\S*\s+)+)\(?x\s*(\d+)\)?\s*$/.exec(raw);
+    // "[Chorus]", or a bare header like "solo" or "Verse 2:": ChordSheetJS reads "sol" as a solfège chord name.
+    const section = /^\s*\[([^\]]+)\]\s*$/.exec(raw)
+      || /^\s*((?:intro|verse|pre-chorus|chorus|bridge|solo|guitar solo|outro|riff|interlude|instrumental|ending|break)(?:\s*\d+)?)\s*:?\s*$/i.exec(raw);
+    // "C Am Em G x2", "A D E D 2x", "A D E D 3x (G A G)": the repeat count would otherwise be read as chords.
+    const repeat = /^(\s*(?:[A-G][#b]?\S*\s+)+)\(?(?:x\s*(\d+)|(\d+)\s*x)\)?(\s+\S.*)?$/i.exec(raw);
     if (section) lines.push(`{comment: ${section[1]}}`);
     // The blank line stops the parser from laying the chord line over the comment.
-    else if (repeat) lines.push(repeat[1].trimEnd(), "", `{comment: x${repeat[2]}}`);
+    else if (repeat) lines.push(repeat[1].trimEnd(), "", `{comment: x${repeat[2] || repeat[3]}${repeat[4] ? ` ${repeat[4].trim()}` : ""}}`);
     else lines.push(raw);
   }
   const song = new ChordSheetJS.ChordsOverWordsParser().parse(lines.join("\n"));
@@ -1807,12 +1811,12 @@ function renderSong() {
       holder.innerHTML = new ChordSheetJS.HtmlDivFormatter().format(song);
       // Beside the name, not inside it: following the track reads the names' text.
       if (inlineShapes) for (const name of holder.querySelectorAll(".row .chord")) {
-        const svg = name.textContent.trim() && diagram(name.textContent.trim()).querySelector("svg");
+        const svg = isChordName(name.textContent.trim()) && diagram(name.textContent.trim()).querySelector("svg");
         if (svg) { svg.classList.add("shape"); name.before(svg); }
       }
       sheet.append(holder);
       setupFollow(holder);
-      for (const line of song.lines) for (const item of line.items) if (item.chords) chords.add(item.chords);
+      for (const line of song.lines) for (const item of line.items) if (isChordName(item.chords)) chords.add(item.chords);
     }
     if (c.showDetected) {
       sheet.append(el("p", { class: "muted" }, "Detected from the recording: the big chord follows the song, and the shapes on the right are every chord heard. A machine's guess, so it can be wrong."));
@@ -1946,12 +1950,16 @@ function showTabCapo(score) {
 
 const railNow = () => el("div", { class: "rail-now", id: "railNow", hidden: true, "aria-live": "polite" });
 
+// A sheet's bracketed names include bar-chart marks ("|", "/", "-", "x6") and tab fragments from text tabs; only a
+// name that starts with a note is a chord to draw or list.
+const isChordName = (name) => /^[A-G]/.test(name || "");
+
 // The chords for the shapes rail: the sheet's, in its current key, else the ones detected in the recording.
 function songChords(c) {
   const chords = new Set();
   if (c.sheetText) {
     const song = new ChordSheetJS.ChordProParser().parse(c.sheetText).transpose(c.transpose);
-    for (const line of song.lines) for (const item of line.items) if (item.chords) chords.add(item.chords);
+    for (const line of song.lines) for (const item of line.items) if (isChordName(item.chords)) chords.add(item.chords);
   }
   if (!chords.size && c.detected) for (const d of c.detected) if (d.chord !== "N") chords.add(d.chord);
   return chords;
