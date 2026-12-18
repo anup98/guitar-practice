@@ -74,12 +74,31 @@ h2 { font-size: 1.25em; }
 .home-head { display: flex; align-items: center; gap: 1em; flex-wrap: wrap; margin-bottom: 1em; }
 .home-top { display: flex; gap: 1.2em; flex-wrap: wrap; margin: 0.4em 0 1.8em; }
 .card { background: var(--wood-raised); border: 2px solid var(--wood-line); border-radius: 0.6em; padding: 0.9em 1.2em; }
-.practice { display: grid; grid-template-columns: auto 1fr; gap: 0.4em 1.6em; align-items: center; flex: 1 1 22em; }
+.practice { display: grid; grid-template-columns: 1fr auto; gap: 0.4em 1.6em; align-items: center; flex: 1 1 22em; }
+.practice > :not(.days) { grid-column: 1; }
 .goal { height: 0.7em; background: var(--wood); border-radius: 1em; overflow: hidden; max-width: 22em; }
 .goal > div { height: 100%; background: var(--brass); width: 0; }
-.days { display: flex; gap: 0.3em; align-items: flex-end; height: 2.2em; }
-.days span { width: 0.9em; background: var(--wood-line); border-radius: 0.15em; min-height: 0.2em; }
-.days span.met { background: var(--brass); }
+/* 13 weeks of practice, one square a day, weeks as columns (like a contribution graph): brass deepens with minutes. */
+.days { grid-column: 2; grid-row: 1 / span 3; display: grid; grid-template-rows: repeat(7, 0.78em); grid-auto-flow: column; grid-auto-columns: 0.78em; gap: 0.2em; justify-self: end; }
+.days span { border-radius: 0.15em; background: var(--wood-line); opacity: 0.45; }
+.days span.some { background: var(--brass); }
+.days span.met { background: var(--brass); opacity: 1; }
+.days span.today { outline: 2px solid var(--bone); outline-offset: 1px; }
+/* Today's goal reached: the card lights up once, then stays brass-edged. */
+.practice.met { border-color: var(--brass); }
+.practice.met [data-today] { color: var(--brass); }
+@keyframes goal-met { from { box-shadow: 0 0 0 0 rgb(214 169 78 / 0.7); } to { box-shadow: 0 0 0 1.2em rgb(214 169 78 / 0); } }
+.practice.met.fresh { animation: goal-met 1.2s ease-out 2; }
+@media (prefers-reduced-motion: reduce) { .practice.met.fresh { animation: none; } }
+@media (max-width: 40em) { .practice { grid-template-columns: 1fr; } .days { grid-column: 1; grid-row: auto; justify-self: start; } }
+/* Chord fingerprint: the song's chords on the circle of fifths, majors outside, minors inside; the outline is the song's harmonic shape. */
+.print { flex: none; width: 2.8em; height: 2.8em; }
+.print .ring { fill: none; stroke: var(--wood-line); stroke-width: 3; }
+.print .path { fill: rgb(191 227 218 / 0.18); stroke: var(--pearl); stroke-width: 3.5; stroke-linejoin: round; }
+.print .dot { fill: var(--wood); stroke: var(--pearl); stroke-width: 3.5; }
+.print .dot.known { fill: var(--brass); stroke: var(--brass); }
+.continue .print { width: 4.4em; height: 4.4em; }
+.continue-row { display: flex; align-items: center; gap: 1em; }
 /* The last song opened, one press away. */
 /* Foundations: what to learn next, before the songs that use it. */
 .foundation { flex: 1 1 24em; display: grid; gap: 0.8em; align-content: center; }
@@ -427,21 +446,61 @@ setInterval(() => {
 }, 1000);
 document.addEventListener("visibilitychange", () => { if (document.hidden) savePractice(); });
 
+// Brass from about 0.45 (a minute) to full (goal met), so a glance shows which days counted.
+const HEAT_WEEKS = 13;
+let goalWasMet = null;
 function renderPracticeSummary(box) {
   const mins = Math.floor((practice.days[today()] || 0) / 60);
-  const bars = [];
-  for (let i = 13; i >= 0; i--) {
-    const d = new Date(); d.setDate(d.getDate() - i);
-    const m = (practice.days[d.toLocaleDateString("en-CA")] || 0) / 60;
-    bars.push(el("span", { class: m >= GOAL_MINUTES ? "met" : "", style: `height:${Math.min(100, (m / GOAL_MINUTES) * 100)}%`, title: `${d.toDateString()}: ${Math.round(m)} min` }));
+  const met = mins >= GOAL_MINUTES;
+  const start = new Date();
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7) - (HEAT_WEEKS - 1) * 7); // Monday, 12 weeks before this one
+  const cells = [];
+  for (const d = new Date(start); d.toLocaleDateString("en-CA") <= today(); d.setDate(d.getDate() + 1)) {
+    const key = d.toLocaleDateString("en-CA");
+    const m = (practice.days[key] || 0) / 60;
+    const cls = [m >= GOAL_MINUTES ? "met" : m >= 1 ? "some" : "", key === today() ? "today" : ""].filter(Boolean).join(" ");
+    cells.push(el("span", { class: cls, style: m >= 1 && m < GOAL_MINUTES ? `opacity:${0.45 + 0.4 * (m / GOAL_MINUTES)}` : "", title: `${d.toDateString()}: ${Math.floor(m)} min` }));
   }
   const s = streak();
+  box.classList.toggle("met", met);
+  // Light up only on the change from not met to met while the page is open, not on every load.
+  if (met && goalWasMet === false) box.classList.add("fresh");
+  goalWasMet = met;
   box.replaceChildren(
-    el("strong", { "data-today": true }, `${mins} of ${GOAL_MINUTES} min today`),
+    el("strong", { "data-today": true }, met ? `Goal met: ${mins} min today` : `${mins} of ${GOAL_MINUTES} min today`),
     el("div", { class: "goal" }, el("div", { style: `width:${Math.min(100, (mins / GOAL_MINUTES) * 100)}%` })),
     el("span", { class: "muted" }, s === 0 ? "Play 1 minute to start a streak" : s === 1 ? "1 day in a row" : `${s} days in a row`),
-    el("div", { class: "days", "aria-label": "Last 14 days" }, bars),
+    el("div", { class: "days", role: "img", "aria-label": `Practice over the last ${HEAT_WEEKS} weeks` }, cells),
   );
+}
+
+// Circle of fifths position of each root; a minor chord sits on the inner ring under its relative major.
+const FIFTHS = { C: 0, G: 1, D: 2, A: 3, E: 4, B: 5, "F#": 6, Gb: 6, "C#": 7, Db: 7, "G#": 8, Ab: 8, "D#": 9, Eb: 9, "A#": 10, Bb: 10, F: 11, "E#": 11, Cb: 5, "B#": 0, Fb: 4 };
+function chordPrint(chords) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "-50 -50 100 100");
+  svg.setAttribute("class", "print");
+  svg.setAttribute("aria-hidden", "true");
+  const add = (tag, a) => { const n = document.createElementNS(ns, tag); for (const k in a) n.setAttribute(k, a[k]); svg.append(n); return n; };
+  add("circle", { class: "ring", r: 44 });
+  add("circle", { class: "ring", r: 26 });
+  const points = [];
+  for (const c of chords) {
+    const m = /^([A-G][#b]?)(m(?!aj))?/.exec(c);
+    if (!m || FIFTHS[m[1]] === undefined) continue;
+    const minor = Boolean(m[2]);
+    const at = (FIFTHS[m[1]] + (minor ? 3 : 0)) % 12; // Am sits under C
+    const r = minor ? 26 : 44, a = (at / 12) * 2 * Math.PI - Math.PI / 2;
+    const known = practice.learned.includes(c);
+    const same = points.find((p) => p.at === at && p.minor === minor); // C and Cmaj7 share a spot; it counts as known if either is
+    if (same) same.known = same.known || known;
+    else points.push({ at, minor, angle: a, x: +(r * Math.cos(a)).toFixed(1), y: +(r * Math.sin(a)).toFixed(1), known });
+  }
+  points.sort((p, q) => p.angle - q.angle || p.minor - q.minor);
+  if (points.length > 1) add("polygon", { class: "path", points: points.map((p) => `${p.x},${p.y}`).join(" ") });
+  for (const p of points) add("circle", { class: p.known ? "dot known" : "dot", cx: p.x, cy: p.y, r: 6.5 });
+  return svg;
 }
 
 /* ---------- Chord diagrams (chords-db fingerings, drawn as SVG) ---------- */
@@ -1721,7 +1780,7 @@ async function showHome() {
   const last = localStorage.getItem("lastSong");
   const resume = last && names.has(last) && el("button", { class: "card continue", onclick: () => (location.hash = `#/song/${enc(last)}`) },
     el("span", { class: "label" }, "Pick up where you left off"),
-    el("span", { class: "name" }, last),
+    el("span", { class: "continue-row" }, chordPrint(contents.get(last).playChords), el("span", { class: "name" }, last)),
     haveBadges(contents.get(last)));
   const list = el("ul", { class: "songs" });
   const noFavorites = el("p", { class: "empty muted" }, "No favorites yet. Press Favorites only (F) to see every song, then V or a star to favorite one.");
@@ -1745,6 +1804,7 @@ async function showHome() {
     noFavorites.hidden = sorted.length > 0 || names.size === 0;
     list.replaceChildren(...sorted.map((n) => el("li", {},
       el("button", { class: "song", "data-name": n, onclick: () => (location.hash = `#/song/${enc(n)}`) },
+        chordPrint(contents.get(n).playChords),
         el("span", { class: "song-name" },
           el("span", {}, n),
           contents.get(n).difficulty && tierTag(contents.get(n).difficulty.tier, songWhy(contents.get(n).difficulty)),
