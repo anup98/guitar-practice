@@ -126,7 +126,7 @@ in
     users.users.nginx.extraGroups = [ cfg.group ];
 
     systemd.tmpfiles.rules = [
-      "d ${root} 2775 ${cfg.user} ${cfg.group} -"
+      "d ${root} 2770 ${cfg.user} ${cfg.group} -"
       "d ${root}/songs 2775 ${cfg.user} ${cfg.group} -"
       "d ${root}/inbox 2775 ${cfg.user} ${cfg.group} -"
       "d ${root}/failed 2775 ${cfg.user} ${cfg.group} -"
@@ -156,10 +156,11 @@ in
       wants = [ "network-online.target" ];
       environment = { GUITAR_IMPORT_PORT = toString cfg.importPort; PYTHONUNBUFFERED = "1"; }
         // lib.optionalAttrs (cfg.musicDir != null) { GUITAR_MUSIC_DIR = cfg.musicDir; };
-      # Reading the music library: a DynamicUser is in no group, so the library must be world-readable.
+      # The group: a DynamicUser is in none, and the music library is closed to other users.
       serviceConfig = {
         ExecStart = "${pkgs.python3}/bin/python3 ${./import_server.py}";
         DynamicUser = true;
+        SupplementaryGroups = [ cfg.group ];
         Restart = "always";
         RestartSec = 3;
         # It only fetches a few chord sites and answers on localhost.
