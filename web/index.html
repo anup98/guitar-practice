@@ -41,9 +41,12 @@ button.primary { background: var(--brass); border-color: var(--brass); color: va
 button[aria-pressed="true"] { background: var(--pearl); border-color: var(--pearl); color: var(--ink); }
 :focus-visible { outline: 4px solid var(--brass); outline-offset: 3px; }
 /* ? : every key for this screen. */
-#keys { background: var(--wood-raised); color: var(--bone); border: 2px solid var(--wood-line); border-radius: 0.6em; padding: 1em 1.6em; width: min(64em, 92vw); max-height: 86vh; }
-#keys::backdrop { background: rgb(0 0 0 / 0.6); }
-#keys h2 { margin: 0 0 0.6em; }
+#keys, #news { background: var(--wood-raised); color: var(--bone); border: 2px solid var(--wood-line); border-radius: 0.6em; padding: 1em 1.6em; width: min(64em, 92vw); max-height: 86vh; }
+#keys::backdrop, #news::backdrop { background: rgb(0 0 0 / 0.6); }
+#keys h2, #news h2 { margin: 0 0 0.6em; }
+#news h3 { margin: 0.8em 0 0.2em; }
+#news .release { margin-bottom: 1.4em; }
+#news .date { margin-left: 0.7em; font-size: 0.7em; font-weight: 400; }
 .keylist { display: grid; grid-template-columns: repeat(auto-fill, minmax(19em, 1fr)); gap: 0.3em 1.6em; }
 .keylist div { display: flex; gap: 0.7em; align-items: baseline; }
 .keylist kbd { margin: 0; min-width: 2.6em; text-align: center; opacity: 1; flex: none; }
@@ -302,6 +305,7 @@ textarea { min-height: 38vh; font-family: ui-monospace, "DejaVu Sans Mono", mono
 <div id="status" role="status" hidden></div>
 <main id="main"></main>
 <dialog id="keys" aria-label="Keys"></dialog>
+<dialog id="news" aria-label="What's new"></dialog>
 <footer id="transport" hidden>
   <div class="timeline">
     <button id="play" class="primary" aria-label="Play">Play<kbd>Space</kbd></button>
@@ -1823,7 +1827,7 @@ async function showHome() {
   };
   drawList(null, false);
   main.replaceChildren(el("div", { class: "wrap" },
-    el("div", { class: "home-head" }, el("h1", {}, "Guitar practice"), el("span", { class: "spacer" }), keysButton(),
+    el("div", { class: "home-head" }, el("h1", {}, "Guitar practice"), el("span", { class: "spacer" }), versionButton(), keysButton(),
       el("button", { onclick: () => (location.hash = "#/add") }, "Add a song", el("kbd", {}, "A"))),
     el("h2", {}, "1. Foundations"),
     el("div", { class: "home-top" },
@@ -2034,7 +2038,7 @@ function renderSong() {
     el("button", { class: "fav", "aria-pressed": String(fav), "aria-label": "Favorite", onclick: () => { toggleFavorite(c.name); renderSong(); }, title: "Favorite (V): listed first on the home screen" }, fav ? "★" : "☆"),
     practice.songs[c.name] >= 60 && el("span", { class: "muted", title: "Time practiced on this song" }, minutes(practice.songs[c.name])),
     el("span", { class: "spacer" }),
-    keysButton(),
+    versionButton(), keysButton(),
     c.tabFile && el("div", { class: "seg", role: "group", "aria-label": "Show" }, viewBtn("chords", "Chords", "C"), viewBtn("tab", "Tab", "T")),
     c.view === "chords" && versionPicker("sheet", [...sheetOrder(c.sheetFiles, c.versions), ...(c.detected ? ["detected"] : [])], c.sheetFile || (c.showDetected ? "detected" : ""), (f) => sheetLabel(f, c.versions)),
     c.view === "tab" && c.tabFiles.length > 1 && versionPicker("tab", c.tabFiles, c.tabFile, (f) => tabLabel(f, c.versions)),
@@ -2594,7 +2598,7 @@ async function showLearn() {
     } }, label)));
   const rankedSongs = [...songs].filter(([, s]) => s.difficulty).sort((a, b) => a[1].difficulty.score - b[1].difficulty.score);
   main.replaceChildren(el("div", { class: "wrap learn" },
-    el("div", { class: "home-head" }, el("h1", {}, "Learn chords"), el("span", { class: "spacer" }), keysButton(),
+    el("div", { class: "home-head" }, el("h1", {}, "Learn chords"), el("span", { class: "spacer" }), versionButton(), keysButton(),
       el("button", { class: "primary", onclick: () => (location.hash = "#/drill") }, "One-minute changes", el("kbd", {}, "D")),
       el("button", { onclick: () => (location.hash = "") }, "Songs", el("kbd", {}, "Esc"))),
     el("p", { class: "card", id: "learnSummary" }),
@@ -2763,12 +2767,55 @@ function toggleKeys() {
 $("keys").addEventListener("click", (e) => { if (e.target === $("keys")) $("keys").close(); });
 const keysButton = () => el("button", { onclick: (e) => { e.currentTarget.blur(); toggleKeys(); }, title: "Every key for this screen" }, "Keys", el("kbd", {}, "?"));
 
+/* ---------- What's new: web/releases.md, newest release first ---------- */
+
+let releasesText = null; // null until fetched; stays null if the fetch fails
+const releaseHeads = (md) => [...md.matchAll(/^## (\S+) · (\S+) · (.+)$/gm)];
+
+// Only ##, ### and - lines are rendered.
+function renderReleases(md) {
+  const out = [];
+  let list = null;
+  for (const line of md.split("\n")) {
+    if (line.startsWith("## ")) {
+      const [version, date, title] = line.slice(3).split(" · ");
+      out.push(el("div", { class: "release" }, el("h2", {}, `${version} · ${title}`, el("span", { class: "muted date" }, date))));
+      list = null;
+    } else if (line.startsWith("### ")) {
+      out.at(-1)?.append(el("h3", {}, line.slice(4)));
+      list = null;
+    } else if (line.startsWith("- ")) {
+      if (!list) { list = el("ul"); out.at(-1)?.append(list); }
+      list.append(el("li", {}, line.slice(2)));
+    }
+  }
+  return out;
+}
+
+function toggleNews() {
+  const d = $("news");
+  if (d.open) { d.close(); return; }
+  d.replaceChildren(
+    el("h2", {}, "What's new"),
+    releasesText === null ? el("p", { class: "muted" }, "The release notes could not be loaded.") : renderReleases(releasesText),
+    el("p", { class: "muted" }, "Press X or Esc to close."));
+  d.showModal();
+}
+$("news").addEventListener("click", (e) => { if (e.target === $("news")) $("news").close(); });
+// The newest entry names the version, so the number and the notes can't disagree.
+const versionButton = () => {
+  const v = releasesText && releaseHeads(releasesText)[0]?.[1];
+  return el("button", { onclick: (e) => { e.currentTarget.blur(); toggleNews(); }, title: "What's new" }, "What's new", v && el("span", { class: "muted" }, ` ${v}`), el("kbd", {}, "X"));
+};
+
 document.addEventListener("keydown", (e) => {
   const t = e.target;
   if (t.matches("input[type=text], input[type=number], textarea, select") || e.ctrlKey || e.metaKey || e.altKey) return;
   // While the list is open, only ? (and the dialog's own Esc) do anything.
+  if ($("news").open) { if (e.key.toLowerCase() === "x") { toggleNews(); e.preventDefault(); } return; }
   if ($("keys").open) { if (e.key === "?" || e.key === "/") { toggleKeys(); e.preventDefault(); } return; }
   if (e.key === "?" || e.key === "/") { toggleKeys(); e.preventDefault(); return; }
+  if (e.key.toLowerCase() === "x") { toggleNews(); e.preventDefault(); return; }
   const inSong = current !== null && !main.querySelector("textarea");
   // Caps Lock or Shift must not turn "l" into a dead "L".
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -2893,6 +2940,11 @@ window.addEventListener("hashchange", () => { savePractice(); route(); });
     const [db] = await Promise.all([fetch("/vendor/chords-guitar.json").then((r) => r.json()), loadPractice()]);
     chordDb = db;
   } catch (e) { showStatus(e.message, true); }
+  try {
+    const r = await fetch("/releases.md");
+    if (!r.ok) throw new Error(`releases.md: HTTP ${r.status}`);
+    releasesText = await r.text();
+  } catch (e) { console.error("Release notes not loaded:", e); }
   route();
 })();
 </script>

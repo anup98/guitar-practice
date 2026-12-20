@@ -26,6 +26,10 @@
           ${pkgs.nodejs}/bin/node ${./tests/normalize.test.js} ${./web/index.html} package/lib/bundle.min.js
           touch $out
         '';
+        releases = pkgs.runCommand "guitar-releases-test" { } ''
+          ${pkgs.nodejs}/bin/node ${./tests/releases.test.js} ${./web/releases.md}
+          touch $out
+        '';
         stems-shellcheck = pkgs.runCommand "guitar-stems-shellcheck" { } ''
           ${pkgs.shellcheck}/bin/shellcheck --shell=bash ${./stems.sh}
           touch $out

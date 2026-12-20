@@ -21,6 +21,7 @@ let
     '') libs}
     mkdir -p $out/vendor/alphatab/soundfont $out/vendor/font
     cp ${./web/index.html} $out/index.html
+    cp ${./web/releases.md} $out/releases.md
     cp $TMPDIR/alphatab/dist/*.js $TMPDIR/alphatab/dist/*.mjs $out/vendor/alphatab/
     cp -r $TMPDIR/alphatab/dist/font $out/vendor/alphatab/font
     # GeneralUser GS: real guitar samples; alphaTab's bundled sonivox.sf2 sounds like a synth.

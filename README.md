@@ -24,6 +24,8 @@ A practice page for learning guitar, made to be read from the couch on a TV and 
 - **Practice tools:** speed trainer (each pass of a loop 5% faster up to full speed, U), count-in (four clicks before playing and before each loop restart, I), one-minute chord changes (pick two chords, count changes with Space or a pedal, best score kept per pair, `D`).
 - **Metronome and practice log:** minutes per day against a 15-minute goal, a streak, the last 14 days, and minutes per song. Favorite a song (V, or its star on the song list) to list it first; Favorites only (F) hides the rest.
 
+- **What's new (`X`):** the version in the top bar comes from the newest entry of `web/releases.md`; clicking it lists every release, newest first. Every change adds an entry at the top of that file (`## x.y.z · date · title`, then Features, Bug fixes and Under the hood as needed); `nix flake check` verifies the order and format.
+
 ## Use it from a NixOS flake
 
 ```nix
@@ -61,6 +63,6 @@ A song is a folder in `songs/`: `sheet.cho` (your own ChordPro sheet) and other 
 nix flake check
 ```
 
-runs the import server tests (chord sites and music search), the chord-sheet normalizer tests against the real ChordSheetJS bundle, and shellcheck on `stems.sh`. The tests use made-up lyrics shaped like the real sites' pages.
+runs the import server tests (chord sites and music search), the release notes format test, the chord-sheet normalizer tests against the real ChordSheetJS bundle, and shellcheck on `stems.sh`. The tests use made-up lyrics shaped like the real sites' pages.
 
 Adding a site to the importer: a parser function in `import_server.py`, an entry in `SITES`, and a test page in `tests/test_import_server.py`.
