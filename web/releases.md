@@ -8,4 +8,4 @@
 - Songs carry a difficulty rating, an amp setting and the capo they need, and every chord diagram can be played with a click.
 
 ### Under the hood
-- The page now has release notes: the version in the top bar opens this list.
+- The page now has release notes: the What's new button (X) on the home, song and Learn screens opens this list.

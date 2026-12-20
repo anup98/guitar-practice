@@ -2797,7 +2797,7 @@ function toggleNews() {
   if (d.open) { d.close(); return; }
   d.replaceChildren(
     el("h2", {}, "What's new"),
-    releasesText === null ? el("p", { class: "muted" }, "The release notes could not be loaded.") : renderReleases(releasesText),
+    ...(releasesText === null ? [el("p", { class: "muted" }, "The release notes could not be loaded.")] : renderReleases(releasesText)),
     el("p", { class: "muted" }, "Press X or Esc to close."));
   d.showModal();
 }
