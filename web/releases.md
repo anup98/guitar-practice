@@ -1,3 +1,9 @@
+## 1.0.1 · 2026-12-22 · Home screen tidy-up
+
+### Bug fixes
+- The song list is as wide as the cards above it, so the right edges line up.
+- A faded badge now says what is missing, such as "No tab yet", when you point at it or use a screen reader.
+
 ## 1.0.0 · 2026-12-20 · Release notes
 
 ### Features

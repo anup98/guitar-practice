@@ -110,7 +110,7 @@ h2 { font-size: 1.25em; }
 .continue:hover { border-color: var(--brass); }
 .continue .label { color: var(--brass); font-weight: 700; font-size: 0.8em; text-transform: uppercase; letter-spacing: 0.06em; }
 .continue .name { font-size: 1.4em; font-weight: 700; }
-.songs { list-style: none; margin: 0.6em 0 0; padding: 0; max-width: 62em; }
+.songs { list-style: none; margin: 0.6em 0 0; padding: 0; }
 .songs button {
   width: 100%; text-align: left; display: flex; align-items: center; gap: 0.8em; flex-wrap: wrap;
   border-width: 0 0 2px 0; border-radius: 0; background: none; padding: 0.55em 0.2em; font-size: 1.15em;
@@ -1751,7 +1751,9 @@ function haveBadges(have) {
   return el("span", { class: "have" }, HAVE.map(([key, label, what]) => {
     const n = have[key];
     const text = key === "riffs" && n ? `${n} ${n === 1 ? "Riff" : "Riffs"}` : label;
-    return el("span", { class: n ? "" : "no", title: `${n ? "Has" : "No"} ${what}` }, text);
+    if (n) return el("span", { title: `Has ${what}` }, text);
+    const missing = `No ${label.toLowerCase()} yet`;
+    return el("span", { class: "no", role: "img", "aria-label": missing, title: `${missing}: ${what}` }, text);
   }));
 }
 
